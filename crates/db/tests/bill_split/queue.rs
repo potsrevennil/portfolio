@@ -34,7 +34,7 @@ async fn the_queue_refuses_to_move_or_resize_a_held_leg() {
     let mut moved = edit.clone();
     moved.legs[2].account = BOB.into();
     let refused = review::edit(&l.pool, &statements, line, &moved).await.unwrap_err();
-    assert!(refused.to_string().contains("先退出"), "{refused}");
+    assert!(matches!(refusal(refused), Refusal::Held(_)));
 
     let mut resized = edit.clone();
     resized.legs[1].amount = dec!(400);
@@ -64,7 +64,7 @@ async fn the_queue_refuses_to_delete_a_held_line_until_it_is_detached() {
     let l = Ledger::new().await;
     let (line, _) = held(&l).await;
     let refused = review::delete(&l.pool, line).await.unwrap_err();
-    assert!(refused.to_string().contains("先退出"), "{refused}");
+    assert!(matches!(refusal(refused), Refusal::Held(_)));
 
     let split = bill_split::list(&l.pool).await.unwrap()[0].id;
     bill_split::detach(&l.pool, &l.books, split, line).await.unwrap();
@@ -81,5 +81,5 @@ async fn your_own_share_stays_as_it_is_while_held() {
     // On 未分類 a later 天天記帳 record would replace the leg under the split.
     let recategorized = l.rewrite(line, &[(UNCAT_OUT, dec!(300)), (CASH, dec!(-300))]).await;
     let refused = review::edit(&l.pool, &StatementAccounts::default(), line, &recategorized).await;
-    assert!(refused.unwrap_err().to_string().contains("先退出"));
+    assert!(matches!(refusal(refused.unwrap_err()), Refusal::Held(_)));
 }

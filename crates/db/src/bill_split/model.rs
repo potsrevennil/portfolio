@@ -9,6 +9,8 @@ use rust_decimal::Decimal;
 use serde::Serialize;
 use strum_macros::{Display, EnumString};
 
+use super::Refusal;
+
 /// The `share.role` vocabulary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Display, EnumString, Serialize)]
 #[strum(serialize_all = "snake_case")]
@@ -163,10 +165,10 @@ impl Split {
     }
 }
 
-/// `name` trimmed, or `refusal` where nothing is left of it.
-pub(super) fn named<'a>(name: &'a str, refusal: &str) -> Result<&'a str> {
+/// `name` trimmed, refused where nothing is left of it.
+pub(super) fn named(name: &str) -> Result<&str> {
     match name.trim() {
-        "" => bail!("{refusal}"),
+        "" => bail!(Refusal::EmptyName),
         trimmed => Ok(trimmed),
     }
 }
@@ -186,9 +188,7 @@ pub(super) fn allocate(
     asked: Option<Decimal>,
 ) -> Result<Decimal> {
     let most = match owed {
-        Some(owed) if !opposes(left, owed) => {
-            bail!("這筆毋是還款")
-        }
+        Some(owed) if !opposes(left, owed) => bail!(Refusal::NotRepayment),
         Some(owed) => left.abs().min(owed.abs()),
         None => left.abs(),
     };
@@ -196,9 +196,9 @@ pub(super) fn allocate(
         None if left.is_sign_negative() => Ok(-most),
         None => Ok(most),
         Some(a) if a.is_zero() || a.is_sign_negative() != left.is_sign_negative() => {
-            bail!("還款金額方向和這筆無仝")
+            bail!(Refusal::WrongDirection)
         }
-        Some(a) if a.abs() > most => bail!("還款金額超過 {most}"),
+        Some(a) if a.abs() > most => bail!(Refusal::TooMuch(most)),
         Some(a) => Ok(a),
     }
 }

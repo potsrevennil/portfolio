@@ -7,7 +7,7 @@ use anyhow::{bail, Result};
 use ledger::accounts::in_subtree;
 use sqlx::SqliteConnection;
 
-use super::{read::Owners, Books};
+use super::{read::Owners, Books, Refusal};
 use crate::{import::ensure_account, query::LedgerData};
 
 /// `account` shares a group with `with`, which is settled the other shape.
@@ -61,7 +61,7 @@ pub(super) async fn claim(
     asked: Asked,
 ) -> Result<i64> {
     if !books.holds(path) {
-        bail!("「{path}」毋是分數下跤的口座");
+        bail!(Refusal::NotSplitAccount(path.to_string()));
     }
     Uses::load(db, books).await?.check(path, asked)?;
     ensure_account(db, &books.labels, path).await

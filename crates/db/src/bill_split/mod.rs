@@ -12,6 +12,7 @@ mod mix;
 mod model;
 mod people;
 mod read;
+mod refusal;
 mod store;
 mod views;
 
@@ -24,6 +25,7 @@ pub use mix::Mixed;
 pub use model::{opposes, Closed, Closing, Person, Role, Shape, Share, Split, Status};
 pub use people::{add_person, assign, people, rename_person, unassign};
 pub(crate) use read::held;
+pub use refusal::Refusal;
 pub use store::{attach, create, gather, rename, write_off, Attach, WriteOff};
 pub use views::{
     attachable, closed, get, list, open_for, unallocated, Candidate, ClosedFilter, OpenShare,

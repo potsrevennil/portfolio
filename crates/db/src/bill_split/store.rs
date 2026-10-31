@@ -1,8 +1,7 @@
 //! What changes a split: creating it, gathering lines, attaching one, writing
 //! off what is left. Links change no balance; where an operation also writes
 //! legs it goes through the review queue's edit, so it is logged in
-//! `transaction_events` and held to the balance gate. Refusals are worded for
-//! the page that shows them.
+//! `transaction_events` and held to the balance gate.
 
 use std::collections::BTreeSet;
 
@@ -17,7 +16,7 @@ use super::{
     mix::{claim, Asked},
     model::named,
     read::{line, load, Leg, Line, Owners},
-    Books, Role, Shape, Status, BAD_DEBT,
+    Books, Refusal, Role, Shape, Status, BAD_DEBT,
 };
 use crate::{
     import::{ensure_account, Origin},
@@ -46,7 +45,7 @@ pub struct WriteOff {
 /// Creates a split. A netted one's account is created if new; it must not mix
 /// with `Split:X:A` accounts.
 pub async fn create(pool: &SqlitePool, books: &Books, title: &str, shape: &Shape) -> Result<i64> {
-    let title = named(title, "分數愛有名")?;
+    let title = named(title)?;
     let mut db = pool.begin().await?;
     let account = match shape {
         Shape::PerPerson => None,
@@ -63,14 +62,14 @@ pub async fn create(pool: &SqlitePool, books: &Books, title: &str, shape: &Shape
 }
 
 pub async fn rename(pool: &SqlitePool, id: i64, title: &str) -> Result<()> {
-    let title = named(title, "分數愛有名")?;
+    let title = named(title)?;
     let renamed = sqlx::query("UPDATE split SET title = ? WHERE id = ?")
         .bind(title)
         .bind(id)
         .execute(pool)
         .await?;
     match renamed.rows_affected() {
-        0 => bail!("查無分數 {id}"),
+        0 => bail!(Refusal::NoSplit(id)),
         _ => Ok(()),
     }
 }
@@ -126,7 +125,7 @@ async fn repoint(
     };
     let mut uncategorized = line.legs.iter().filter(is_uncategorized);
     let (Some(leg), None) = (uncategorized.next(), uncategorized.next()) else {
-        bail!("這筆愛有一跤未分類");
+        bail!(Refusal::NoUncategorized);
     };
     review::move_leg_in(db, &books.statements, line.id, leg.posting_id, account, false).await
 }
@@ -145,7 +144,7 @@ pub async fn attach(
     let mut db = pool.begin().await?;
     let split = load(&mut db, split_id).await?;
     if split.status() == Status::Settled {
-        bail!("「{}」已經清矣", split.title);
+        bail!(Refusal::Settled(split.title.clone()));
     }
     let owners = Owners::load(&mut db).await?;
     let linking = Linking { split: &split, owners: &owners, books };
@@ -171,7 +170,7 @@ pub async fn attach(
                 Shape::Netted { account: netted } => netted == account,
             };
             if !fits {
-                bail!("「{account}」毋是「{}」的口座", split.title);
+                bail!(Refusal::NotInSplit { account: account.clone(), split: split.title.clone() });
             }
             let before = review::baseline(&mut db).await?;
             repoint(&mut db, books, &found, account).await?;
@@ -200,24 +199,29 @@ pub async fn write_off(
         Shape::Netted { account } if *account == w.account => {
             (None, split.balance.get(&w.currency).copied().unwrap_or_default())
         }
-        Shape::Netted { account } => bail!("這个分數的口座是「{account}」"),
+        Shape::Netted { .. } => {
+            bail!(Refusal::NotInSplit { account: w.account.clone(), split: split.title.clone() })
+        }
         Shape::PerPerson => {
             let owners = Owners::load(&mut db).await?;
             let person = owners
                 .by_account
                 .get(&w.account)
                 .copied()
-                .with_context(|| format!("「{}」猶未指定是誰的數", w.account))?;
+                .ok_or_else(|| Refusal::NoOwner(w.account.clone()))?;
             let owed = split.owed().get(&(person, w.currency)).copied().unwrap_or_default();
             (Some(person), owed)
         }
     };
     if owed <= Decimal::ZERO {
-        bail!("「{}」無人欠你 {}，袂使算冇數", split.title, w.currency);
+        bail!(Refusal::NothingOwed { split: split.title.clone(), currency: w.currency });
     }
     let amount = w.amount.unwrap_or(owed);
-    if amount <= Decimal::ZERO || amount > owed {
-        bail!("冇數的金額愛佇 0 到 {owed} 之間");
+    if amount <= Decimal::ZERO {
+        bail!(Refusal::NotPositive);
+    }
+    if amount > owed {
+        bail!(Refusal::TooMuch(owed));
     }
     let before = review::baseline(&mut db).await?;
     ensure_account(&mut db, &books.labels, BAD_DEBT).await?;

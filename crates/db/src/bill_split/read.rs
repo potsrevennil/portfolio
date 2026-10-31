@@ -3,13 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use chrono::NaiveDate;
 use ledger_types::currency::Currency;
 use rust_decimal::Decimal;
 use sqlx::SqliteConnection;
 
-use super::{Books, Shape, Share, Split};
+use super::{Books, Refusal, Shape, Share, Split};
 use crate::{
     query::{account_balance, field, sum_postings, AccountType},
     review::live,
@@ -119,7 +119,7 @@ pub(super) async fn load(db: &mut SqliteConnection, id: i64) -> Result<Split> {
         .bind(id)
         .fetch_optional(&mut *db)
         .await?
-        .with_context(|| format!("查無分數 {id}"))?;
+        .ok_or(Refusal::NoSplit(id))?;
     let shares: Vec<ShareRow> =
         sqlx::query_as(&format!("{SHARE_ROWS} WHERE r.split_id = ? ORDER BY t.date, r.id"))
             .bind(id)

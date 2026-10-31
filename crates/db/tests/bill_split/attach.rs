@@ -53,7 +53,7 @@ async fn a_repayment_may_be_partial_and_the_rest_stays_open() {
     // A settled split takes no more.
     let late = l.line("2026-10-01", &[(BANK, "100"), (ALICE, "-100")]).await;
     let refused = bill_split::attach(&l.pool, &l.books, split, late, &how).await.unwrap_err();
-    assert!(refused.to_string().contains("清矣"), "{refused}");
+    assert!(matches!(refusal(refused), Refusal::Settled(_)));
 }
 
 #[tokio::test]
@@ -156,14 +156,14 @@ async fn a_repayment_is_refused_on_a_stranger_or_a_line_with_nothing_to_move() {
 
     let bobs = to(BOB);
     let refused = bill_split::attach(&l.pool, &l.books, split, line, &bobs).await.unwrap_err();
-    assert!(refused.to_string().contains("對會著"), "{refused}");
+    assert_eq!(refusal(refused), Refusal::NotRepayment);
     // Refused means rolled back: the line keeps its 未分類 leg.
     assert_eq!(l.legs(line).await, dec_map(&[(BANK, dec!(500)), (UNCAT_IN, dec!(-500))]));
 
     let food = l.line("2026-02-02", &[(BANK, "-50"), (FOOD, "50")]).await;
     let alice = to(ALICE);
     let refused = bill_split::attach(&l.pool, &l.books, split, food, &alice).await.unwrap_err();
-    assert!(refused.to_string().contains("未分類"), "{refused}");
+    assert_eq!(refusal(refused), Refusal::NoUncategorized);
 }
 
 /// A split Alice and Bob each owe in, and one line repaying them both.

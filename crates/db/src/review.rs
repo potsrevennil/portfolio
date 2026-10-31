@@ -242,7 +242,7 @@ pub(crate) async fn edit_in(
     for link in bill_split::held(db, id).await? {
         let leg = edit.legs.iter().find(|l| l.posting_id == Some(link.posting_id));
         if !leg.is_some_and(unchanged) {
-            bail!("這筆佇分數「{}」裡，先退出才會使改這跤", link.title);
+            bail!(bill_split::Refusal::Held(link.title.clone()));
         }
     }
 
@@ -465,7 +465,7 @@ pub async fn delete(pool: &SqlitePool, id: i64) -> Result<()> {
 pub(crate) async fn delete_in(db: &mut SqliteConnection, id: i64) -> Result<()> {
     live(db, id).await?;
     if let Some(link) = bill_split::held(db, id).await?.first() {
-        bail!("這筆佇分數「{}」裡，先退出才會使刪", link.title);
+        bail!(bill_split::Refusal::Held(link.title.clone()));
     }
     let before = events::snapshot(db, id).await?;
     sqlx::query("DELETE FROM postings WHERE transaction_id = ?").bind(id).execute(&mut *db).await?;

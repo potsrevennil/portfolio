@@ -9,7 +9,7 @@ use sqlx::SqliteConnection;
 use super::{
     model::{allocate, opposes},
     read::{Leg, Line, Owners},
-    Books, Role, Shape, Share, Split,
+    Books, Refusal, Role, Shape, Share, Split,
 };
 use crate::{
     events::{self, EventKind},
@@ -64,7 +64,7 @@ pub(super) struct Linking<'a> {
 impl Linking<'_> {
     fn refuse_held(&self, line: &Line) -> Result<()> {
         match self.split.holds(line.id) {
-            true => bail!("這筆已經佇「{}」裡", self.split.title),
+            true => bail!(Refusal::Inside(self.split.title.clone())),
             false => Ok(()),
         }
     }
@@ -85,7 +85,7 @@ impl Linking<'_> {
                 Shape::PerPerson => match self.owners.by_account.get(&leg.account) {
                     Some(person) => out.push((leg, Some(*person))),
                     None if self.owners.netted.contains(&leg.account) => {}
-                    None => bail!("「{}」猶未指定是誰的數", leg.account),
+                    None => bail!(Refusal::NoOwner(leg.account.clone())),
                 },
             }
         }
@@ -131,7 +131,7 @@ impl Linking<'_> {
             }
         };
         if targets.is_empty() {
-            bail!("這筆無「{}」會使算的跤", self.split.title);
+            bail!(Refusal::NoLeg(self.split.title.clone()));
         }
         let legs = targets.into_iter().map(|(leg, person)| LinkLeg {
             posting_id: leg.posting_id,
@@ -160,7 +160,7 @@ impl Linking<'_> {
             .filter(|(leg, _)| how.account.as_deref().is_none_or(|a| a == leg.account))
             .collect();
         if how.amount.is_some() && taken.len() > 1 {
-            bail!("這筆拆分做幾若个數，袂使干焦寫一个金額");
+            bail!(Refusal::SeveralLegs);
         }
         let mut owed = self.split.owed();
         let mut legs = Vec::new();
@@ -188,7 +188,7 @@ impl Linking<'_> {
         }
         if legs.is_empty() {
             self.refuse_held(line)?;
-            bail!("這筆毋是「{}」的還款：無人的欠款對會著", self.split.title);
+            bail!(Refusal::NotRepayment);
         }
         link(db, self.split, line.id, legs).await
     }

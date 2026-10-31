@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use chrono::NaiveDate;
+pub use db::bill_split::Refusal;
 use db::{
     assertions::{self, AssertionSource, BalanceAssertion},
     bill_split::{self, Attach, Books, Repayment, Shape, WriteOff},
@@ -16,6 +17,8 @@ use ledger::accounts::Chart;
 use ledger_types::currency::Currency;
 use rust_decimal::Decimal;
 use tempfile::TempDir;
+
+pub fn refusal(err: anyhow::Error) -> Refusal { err.downcast().unwrap() }
 
 pub const BANK: &str = "Assets:Bank";
 pub const CASH: &str = "Assets:Cash";

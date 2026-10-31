@@ -90,7 +90,7 @@ async fn gathering_is_all_or_nothing() {
 
     let refused =
         bill_split::gather(&l.pool, &l.books, split, &[good, unassigned]).await.unwrap_err();
-    assert!(refused.to_string().contains("指定"), "{refused}");
+    assert!(matches!(refusal(refused), Refusal::NoOwner(_)));
     assert!(bill_split::get(&l.pool, split).await.unwrap().shares.is_empty());
     assert!(l.events(good).await.is_empty());
 }
@@ -120,7 +120,7 @@ async fn gathering_a_line_twice_is_refused() {
     assert_eq!(bill_split::get(&l.pool, split).await.unwrap().shares.len(), 1);
 
     let refused = bill_split::gather(&l.pool, &l.books, split, &[line]).await.unwrap_err();
-    assert!(refused.to_string().contains("已經佇"), "{refused}");
+    assert!(matches!(refusal(refused), Refusal::Inside(_)));
 }
 
 #[tokio::test]

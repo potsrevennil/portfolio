@@ -59,7 +59,7 @@ async fn only_accounts_under_a_split_root_can_be_someones() {
         assert!(bill_split::assign(&l.pool, &l.books, l.alice, path).await.is_err(), "{path}");
     }
     let already = bill_split::assign(&l.pool, &l.books, l.bob, ALICE).await.unwrap_err();
-    assert!(already.to_string().contains("別人"), "{already}");
+    assert!(matches!(refusal(already), Refusal::OwnedByOther(_)));
 }
 
 #[tokio::test]

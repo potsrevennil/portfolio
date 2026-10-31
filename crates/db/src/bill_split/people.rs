@@ -12,31 +12,31 @@ use super::{
     mix::{claim, Asked},
     model::named,
     read::Owners,
-    Books, Person,
+    Books, Person, Refusal,
 };
 use crate::query::sum_postings;
 
 pub async fn add_person(pool: &SqlitePool, name: &str) -> Result<i64> {
-    let name = named(name, "名愛寫")?;
+    let name = named(name)?;
     let added = sqlx::query("INSERT INTO person (name) VALUES (?) ON CONFLICT (name) DO NOTHING")
         .bind(name)
         .execute(pool)
         .await?;
     match added.rows_affected() {
-        0 => bail!("已經有「{name}」矣"),
+        0 => bail!(Refusal::NameTaken(name.to_string())),
         _ => Ok(added.last_insert_rowid()),
     }
 }
 
 pub async fn rename_person(pool: &SqlitePool, id: i64, name: &str) -> Result<()> {
-    let name = named(name, "名愛寫")?;
+    let name = named(name)?;
     let taken: Option<i64> = sqlx::query_scalar("SELECT id FROM person WHERE name = ? AND id <> ?")
         .bind(name)
         .bind(id)
         .fetch_optional(pool)
         .await?;
     if taken.is_some() {
-        bail!("已經有「{name}」矣");
+        bail!(Refusal::NameTaken(name.to_string()));
     }
     let renamed = sqlx::query("UPDATE person SET name = ? WHERE id = ?")
         .bind(name)
@@ -44,7 +44,7 @@ pub async fn rename_person(pool: &SqlitePool, id: i64, name: &str) -> Result<()>
         .execute(pool)
         .await?;
     match renamed.rows_affected() {
-        0 => bail!("查無此人 {id}"),
+        0 => bail!(Refusal::NoPerson(id)),
         _ => Ok(()),
     }
 }
@@ -55,7 +55,7 @@ pub(super) async fn known(db: &mut SqliteConnection, person: i64) -> Result<()> 
         .bind(person)
         .fetch_optional(db)
         .await?;
-    found.map(drop).with_context(|| format!("查無此人 {person}"))
+    found.map(drop).ok_or_else(|| Refusal::NoPerson(person).into())
 }
 
 /// Makes `path` one of a person's accounts, creating it if it is new. Which
@@ -73,7 +73,7 @@ pub async fn assign(pool: &SqlitePool, books: &Books, person: i64, path: &str) -
     .execute(&mut *db)
     .await?;
     if linked.rows_affected() == 0 {
-        bail!("「{path}」已經是別人的口座");
+        bail!(Refusal::OwnedByOther(path.to_string()));
     }
     db.commit().await?;
     Ok(())
@@ -91,7 +91,7 @@ pub async fn unassign(pool: &SqlitePool, person: i64, path: &str) -> Result<()> 
     .fetch_optional(&mut *db)
     .await?;
     if used.is_some() {
-        bail!("「{path}」猶有分數咧用");
+        bail!(Refusal::InUse(path.to_string()));
     }
     let gone = sqlx::query(
         "DELETE FROM person_account WHERE person_id = ?
@@ -102,7 +102,7 @@ pub async fn unassign(pool: &SqlitePool, person: i64, path: &str) -> Result<()> 
     .execute(&mut *db)
     .await?;
     if gone.rows_affected() == 0 {
-        bail!("「{path}」毋是這个人的口座");
+        bail!(Refusal::NotTheirs(path.to_string()));
     }
     db.commit().await?;
     Ok(())
