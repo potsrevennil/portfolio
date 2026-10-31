@@ -8,7 +8,7 @@ use chrono::NaiveDate;
 pub use db::bill_split::Refusal;
 use db::{
     assertions::{self, AssertionSource, BalanceAssertion},
-    bill_split::{self, Attach, Books, Repayment, Shape, WriteOff},
+    bill_split::{self, Attach, Books, Person, Repayment, Shape, WriteOff},
     query::account_balances,
     review::{Edit, LegEdit},
     SqlitePool,
@@ -23,13 +23,13 @@ pub fn refusal(err: anyhow::Error) -> Refusal { err.downcast().unwrap() }
 pub const BANK: &str = "Assets:Bank";
 pub const CASH: &str = "Assets:Cash";
 pub const ALICE: &str = "Assets:Split:Alice";
+pub const GEAR: &str = "Assets:Split:Gear";
 pub const ALICE_GEAR: &str = "Assets:Split:Gear:Alice";
 pub const BOB: &str = "Assets:Split:Bob";
 pub const CREW: &str = "Assets:Split:Crew";
 pub const STRANGER: &str = "Assets:Split:Stranger";
 pub const FOOD: &str = "Expenses:Food";
 pub const FEES: &str = "Expenses:Fees";
-pub const OPENING: &str = "Equity:Opening-Balances";
 pub const UNCAT_OUT: &str = "Expenses:Uncategorized";
 pub const UNCAT_IN: &str = "Income:Uncategorized";
 
@@ -46,6 +46,16 @@ roots = ["Assets:Split"]
 "#;
 
 pub fn d(y: i32, m: u32, day: u32) -> NaiveDate { NaiveDate::from_ymd_opt(y, m, day).unwrap() }
+
+/// Every account's balance.
+pub async fn balances(pool: &SqlitePool) -> BTreeMap<(String, Currency), Decimal> {
+    account_balances(pool, d(2100, 1, 1))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|b| ((b.path, b.currency), b.amount))
+        .collect()
+}
 
 /// A repayment moved onto `account`, as much as it can pay.
 pub fn to(account: &str) -> Attach {
@@ -93,7 +103,6 @@ impl Ledger {
             (FEES, "expense"),
             (UNCAT_OUT, "expense"),
             (UNCAT_IN, "income"),
-            (OPENING, "equity"),
         ] {
             sqlx::query("INSERT INTO accounts (path, label, type) VALUES (?, ?, ?)")
                 .bind(path)
@@ -180,14 +189,13 @@ impl Ledger {
         legs.into_iter().map(|l| (l.account, l.amount)).collect()
     }
 
-    /// Every account's balance.
     pub async fn balances(&self) -> BTreeMap<(String, Currency), Decimal> {
-        account_balances(&self.pool, d(2100, 1, 1))
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|b| ((b.path, b.currency), b.amount))
-            .collect()
+        balances(&self.pool).await
+    }
+
+    pub async fn person(&self, id: i64) -> Person {
+        let people = bill_split::people(&self.pool).await.unwrap();
+        people.into_iter().find(|p| p.id == id).unwrap()
     }
 
     pub async fn balance(&self, path: &str) -> Decimal {

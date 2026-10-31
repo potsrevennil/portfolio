@@ -28,9 +28,9 @@ pub enum Role {
 /// Netted or per-person, chosen per split.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Shape {
-    /// `Split:A`, `Split:Gear:A`: each person's part is followed to settlement.
+    /// Each person's part is followed to settlement, on the accounts they own.
     PerPerson,
-    /// `Split:X`: only your net with the group matters.
+    /// Only your net on this one account matters.
     Netted { account: String },
 }
 
@@ -121,6 +121,14 @@ impl Split {
 
     pub fn people(&self) -> BTreeSet<i64> { self.shares.iter().filter_map(|s| s.person).collect() }
 
+    /// A person's oldest share here in `currency`.
+    pub fn since(&self, person: i64, currency: Currency) -> Option<NaiveDate> {
+        let theirs = self.shares.iter().filter(|s| {
+            s.role == Role::Share && s.person == Some(person) && s.currency == currency
+        });
+        theirs.map(|s| s.date).min()
+    }
+
     fn settling(&self) -> bool {
         self.shares.iter().any(|s| matches!(s.role, Role::Repayment | Role::WriteOff))
     }
@@ -174,7 +182,7 @@ pub(super) fn named(name: &str) -> Result<&str> {
 }
 
 /// Whether a posting with `left` unallocated runs against what `owed` says.
-pub fn opposes(left: Decimal, owed: Decimal) -> bool {
+pub(super) fn opposes(left: Decimal, owed: Decimal) -> bool {
     !left.is_zero() && !owed.is_zero() && left.is_sign_negative() != owed.is_sign_negative()
 }
 
@@ -182,11 +190,7 @@ pub fn opposes(left: Decimal, owed: Decimal) -> bool {
 /// posting: `asked`, or all it can where `None`. Anything over `owed` stays on
 /// the account, unallocated, since the money really did arrive. A netted split
 /// has no `owed` to cap it.
-pub(super) fn allocate(
-    left: Decimal,
-    owed: Option<Decimal>,
-    asked: Option<Decimal>,
-) -> Result<Decimal> {
+pub fn allocate(left: Decimal, owed: Option<Decimal>, asked: Option<Decimal>) -> Result<Decimal> {
     let most = match owed {
         Some(owed) if !opposes(left, owed) => bail!(Refusal::NotRepayment),
         Some(owed) => left.abs().min(owed.abs()),

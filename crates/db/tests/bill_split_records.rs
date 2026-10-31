@@ -9,26 +9,18 @@ use anyhow::{Context, Result};
 use chrono::NaiveDate;
 use db::{
     bill_split::{self, Books, Shape, Status, WriteOff},
-    check, load,
-    query::account_balances,
-    SqlitePool,
+    check, load, SqlitePool,
 };
 use ledger::accounts::Chart;
-use ledger_types::currency::Currency;
 use rust_decimal::Decimal;
 use tempfile::TempDir;
 
+#[path = "bill_split/fixture.rs"]
+mod fixture;
 #[path = "common/records.rs"]
 mod records;
 
-async fn balances(pool: &SqlitePool) -> Result<Vec<(String, Currency, Decimal)>> {
-    let far = NaiveDate::from_ymd_opt(2100, 1, 1).context("a date")?;
-    Ok(account_balances(pool, far)
-        .await?
-        .into_iter()
-        .map(|b| (b.path, b.currency, b.amount))
-        .collect())
-}
+use fixture::balances;
 
 async fn gate_is_green(pool: &SqlitePool) -> Result<bool> {
     let report = check::check(&mut *pool.acquire().await?).await?;
@@ -55,33 +47,32 @@ async fn grouping_and_ungrouping_history_changes_no_balance() -> Result<()> {
     assert!(report.check.mismatches.is_empty(), "the gate is red before the engine runs");
     let pool = db::open_db(&url).await?;
     let books = Books::from(&Chart::load(&mapping)?);
-    let before = balances(&pool).await?;
+    let before = balances(&pool).await;
 
     // Everyone on their own split account.
     let paths: BTreeSet<&str> = before
-        .iter()
-        .map(|(path, ..)| path.as_str())
+        .keys()
+        .map(|(path, _)| path.as_str())
         .filter(|path| books.split_accounts.covers(path))
         .collect();
     for (i, path) in paths.iter().enumerate() {
         let person = bill_split::add_person(&pool, &format!("person {i}")).await?;
         bill_split::assign(&pool, &books, person, path).await?;
     }
-    eprintln!("{} split accounts have one owner", paths.len());
 
-    let on_owned: Vec<i64> = sqlx::query_scalar(
+    let lines: Vec<i64> = sqlx::query_scalar(
         "SELECT DISTINCT p.transaction_id FROM postings p
          JOIN person_account o ON o.account_id = p.account_id",
     )
     .fetch_all(&pool)
     .await?;
     let split = bill_split::create(&pool, &books, "history", &Shape::PerPerson).await?;
-    bill_split::gather(&pool, &books, split, &on_owned).await?;
-    assert_eq!(balances(&pool).await?, before, "gathering moved a balance");
+    bill_split::gather(&pool, &books, split, &lines).await?;
+    assert!(balances(&pool).await == before, "gathering moved a balance");
     assert!(gate_is_green(&pool).await?, "gathering turned the gate red");
 
     let grouped = bill_split::get(&pool, split).await?;
-    eprintln!("{} lines, {} shares, {:?}", on_owned.len(), grouped.shares.len(), grouped.status());
+    eprintln!("{} lines, {} shares, {:?}", lines.len(), grouped.shares.len(), grouped.status());
     assert_ne!(grouped.status(), Status::BalanceOnly);
 
     // A write-off and its undo, on whoever owes the most.
@@ -106,7 +97,7 @@ async fn grouping_and_ungrouping_history_changes_no_balance() -> Result<()> {
     }
 
     bill_split::delete(&pool, &books, split).await?;
-    assert_eq!(balances(&pool).await?, before, "undoing it moved a balance");
+    assert!(balances(&pool).await == before, "undoing it moved a balance");
     assert!(gate_is_green(&pool).await?, "undoing it turned the gate red");
     Ok(())
 }

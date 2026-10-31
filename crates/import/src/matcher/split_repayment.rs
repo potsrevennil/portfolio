@@ -3,7 +3,7 @@
 
 use anyhow::Result;
 use db::{
-    bill_split::{open_for, opposes, unallocated, Books, Unallocated},
+    bill_split::{allocate, open_for, unallocated, Books, Unallocated},
     SqlitePool,
 };
 use ledger_types::currency::Currency;
@@ -62,21 +62,16 @@ impl MatchMode for SplitRepaymentMode {
 }
 
 fn oldest_first(target: &Record, left: &mut [(&Record, Decimal)]) -> Vec<Consumption> {
-    let mut wanted = target.amount.abs();
+    let mut wanted = target.amount;
     let mut consumed = Vec::new();
-    for (candidate, remaining) in left.iter_mut() {
-        let repays = candidate.currency == target.currency && opposes(*remaining, target.amount);
-        if !repays || wanted.is_zero() {
-            continue;
+    for (candidate, remaining) in
+        left.iter_mut().filter(|(candidate, _)| candidate.currency == target.currency)
+    {
+        if let Ok(take) = allocate(*remaining, Some(wanted), None) {
+            consumed.push(Consumption { source: candidate.ref_id, amount: take });
+            *remaining -= take;
+            wanted += take;
         }
-        let most = wanted.min(remaining.abs());
-        let take = match remaining.is_sign_negative() {
-            true => -most,
-            false => most,
-        };
-        consumed.push(Consumption { source: candidate.ref_id, amount: take });
-        *remaining -= take;
-        wanted -= most;
     }
     consumed
 }

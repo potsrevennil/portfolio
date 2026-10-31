@@ -19,7 +19,7 @@ pub use anchor::{anchor_check, Anchor, AnchorRow, Anchored};
 pub use books::{Books, BAD_DEBT};
 pub use detach::{delete, detach};
 pub use linking::Repayment;
-pub use model::{opposes, Closed, Closing, Person, Role, Shape, Share, Split, Status};
+pub use model::{allocate, Closed, Closing, Person, Role, Shape, Share, Split, Status};
 pub use people::{add_person, assign, people, rename_person, unassign};
 pub(crate) use read::held;
 pub use refusal::Refusal;

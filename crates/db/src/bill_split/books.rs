@@ -1,4 +1,4 @@
-//! What the engine reads from the chart.
+//! What the engine reads from the chart, and the split accounts it may name.
 
 use std::collections::BTreeSet;
 
@@ -43,15 +43,11 @@ impl From<&Chart> for Books {
 }
 
 impl Books {
-    /// A split account a person or group can hold: under a root, not the root.
-    pub(super) fn holds(&self, path: &str) -> bool {
-        self.split_accounts.covers(path)
-            && !self.split_accounts.roots.iter().any(|root| root.as_ref() == path)
-    }
-
-    /// Takes `path` as a split account, creating it if new. Returns its id.
+    /// Takes `path`, under a root but not the root, as a split account,
+    /// creating it if new. Returns its id.
     pub(super) async fn claim(&self, db: &mut SqliteConnection, path: &str) -> Result<i64> {
-        if !self.holds(path) {
+        let root = self.split_accounts.roots.iter().any(|root| root.as_ref() == path);
+        if root || !self.split_accounts.covers(path) {
             bail!(Refusal::NotSplitAccount(path.to_string()));
         }
         ensure_account(db, &self.labels, path).await

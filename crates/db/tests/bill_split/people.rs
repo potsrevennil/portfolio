@@ -11,26 +11,22 @@ async fn a_persons_balance_sums_all_their_accounts() {
     l.line("2026-01-02", &[(BANK, "-200"), (ALICE_GEAR, "200")]).await;
     l.line("2026-01-03", &[(BANK, "-900"), (BOB, "900")]).await;
 
-    let people = bill_split::people(&l.pool).await.unwrap();
-    let alice = people.iter().find(|p| p.id == l.alice).unwrap();
+    let alice = l.person(l.alice).await;
     assert_eq!(alice.accounts, vec![ALICE.to_string(), ALICE_GEAR.to_string()]);
     assert_eq!(alice.balance[&Currency::TWD], dec!(700));
 }
 
 #[tokio::test]
-async fn a_person_in_a_group_keeps_accounts_of_their_own() {
+async fn a_groups_net_sits_beside_a_persons_part_in_it_and_outside_it() {
     let l = Ledger::new().await;
-    let gear = "Assets:Split:Gear";
     l.line("2026-01-01", &[(BANK, "-500"), (ALICE, "500")]).await;
     l.line("2026-01-02", &[(BANK, "-200"), (ALICE_GEAR, "200")]).await;
-    l.line("2026-01-03", &[(BANK, "-900"), (gear, "900")]).await;
-    let group = l.netted("露營", gear).await;
+    l.line("2026-01-03", &[(BANK, "-900"), (GEAR, "900")]).await;
+    let group = l.netted("露營", GEAR).await;
 
     let group = bill_split::get(&l.pool, group).await.unwrap();
     assert_eq!(group.balance[&Currency::TWD], dec!(900));
-    let people = bill_split::people(&l.pool).await.unwrap();
-    let alice = people.iter().find(|p| p.id == l.alice).unwrap();
-    assert_eq!(alice.balance[&Currency::TWD], dec!(700));
+    assert_eq!(l.person(l.alice).await.balance[&Currency::TWD], dec!(700));
 }
 
 #[tokio::test]
@@ -39,13 +35,12 @@ async fn one_account_is_a_groups_or_a_persons() {
     l.netted("社團", CREW).await;
     let taken = bill_split::assign(&l.pool, &l.books, l.alice, CREW).await.unwrap_err();
     assert!(matches!(refusal(taken), Refusal::InUse(_)));
-    bill_split::assign(&l.pool, &l.books, l.alice, &format!("{CREW}:Alice")).await.unwrap();
 
     let theirs = Shape::Netted { account: ALICE.into() };
     let taken = bill_split::create(&l.pool, &l.books, "阿麗", &theirs).await.unwrap_err();
     assert!(matches!(refusal(taken), Refusal::OwnedByOther(_)));
 
-    // A second netted split on the same account is fine: the choice is the group's.
+    // A second netted split on the same account is fine.
     l.netted("社團第二次", CREW).await;
 }
 

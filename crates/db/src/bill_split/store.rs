@@ -41,9 +41,8 @@ pub struct WriteOff {
     pub note: Option<String>,
 }
 
-/// Creates a split. A netted one's account is created if new. `Split:X` and
-/// `Split:X:A` are separate accounts, so a group can be netted while someone in
-/// it has their own; only one account can't be both a group's and a person's.
+/// Creates a split. A netted one's account is created if new, and can't be a
+/// person's.
 pub async fn create(pool: &SqlitePool, books: &Books, title: &str, shape: &Shape) -> Result<i64> {
     let title = named(title)?;
     let mut db = pool.begin().await?;

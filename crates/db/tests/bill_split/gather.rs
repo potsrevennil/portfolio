@@ -82,6 +82,17 @@ async fn your_own_cash_share_joins_as_yours() {
 }
 
 #[tokio::test]
+async fn a_leg_on_another_split_account_is_not_your_own_share() {
+    let l = Ledger::new().await;
+    let line = l.line("2026-01-10", &[(BANK, "-1000"), (FOOD, "400"), (ALICE_GEAR, "600")]).await;
+    let group = l.netted("露營", GEAR).await;
+
+    let refused = bill_split::gather(&l.pool, &l.books, group, &[line]).await.unwrap_err();
+    assert!(matches!(refusal(refused), Refusal::NoLeg(_)));
+    assert!(bill_split::get(&l.pool, group).await.unwrap().shares.is_empty());
+}
+
+#[tokio::test]
 async fn gathering_is_all_or_nothing() {
     let l = Ledger::new().await;
     let good = l.line("2026-01-10", &[(BANK, "-100"), (FOOD, "50"), (ALICE, "50")]).await;

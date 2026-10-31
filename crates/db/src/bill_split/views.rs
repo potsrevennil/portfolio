@@ -12,7 +12,7 @@ use sqlx::SqlitePool;
 
 use super::{
     read::{all, line, lines_of, load, Line, Owners},
-    Books, Closed, Role, Shape, Share, Split, Status,
+    Books, Closed, Shape, Split, Status,
 };
 
 /// Every split, oldest first; the caller filters by [`Split::status`].
@@ -129,19 +129,17 @@ pub async fn open_for(pool: &SqlitePool, person: i64) -> Result<Vec<OpenShare>> 
     Ok(splits
         .iter()
         .flat_map(|split| {
-            let since = move |currency: Currency| {
-                let share = |s: &&Share| {
-                    s.role == Role::Share && s.person == Some(person) && s.currency == currency
-                };
-                split.shares.iter().filter(share).map(|s| s.date).min()
-            };
             split
                 .owed()
                 .into_iter()
                 .filter(move |((who, _), owed)| *who == person && !owed.is_zero())
                 .filter_map(move |((_, currency), owed)| {
-                    let since = since(currency)?;
-                    Some(OpenShare { split_id: split.id, currency, owed, since })
+                    split.since(person, currency).map(|since| OpenShare {
+                        split_id: split.id,
+                        currency,
+                        owed,
+                        since,
+                    })
                 })
         })
         .collect())

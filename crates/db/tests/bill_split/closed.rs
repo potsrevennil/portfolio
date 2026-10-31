@@ -58,7 +58,7 @@ async fn closed_splits_filter_by_person_group_and_year() {
 
     let person = ClosedFilter { person: Some(l.alice), ..Default::default() };
     assert_eq!(closed_ids(&l, &person).await, vec![gear, repaid]);
-    let group = ClosedFilter { group: Some("Assets:Split:Gear".into()), ..Default::default() };
+    let group = ClosedFilter { group: Some(GEAR.into()), ..Default::default() };
     assert_eq!(closed_ids(&l, &group).await, vec![gear]);
     let year = ClosedFilter { year: Some(2025), ..Default::default() };
     assert_eq!(closed_ids(&l, &year).await, vec![repaid]);

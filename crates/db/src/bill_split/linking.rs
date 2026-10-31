@@ -122,8 +122,11 @@ impl Linking<'_> {
             false => (Role::Share, taken),
             true => {
                 self.refuse_held(line)?;
+                let split_leg =
+                    line.legs.iter().any(|l| self.books.split_accounts.covers(&l.account));
                 let own = line.legs.iter().filter(|l| {
-                    l.account_type == AccountType::Expense
+                    !split_leg
+                        && l.account_type == AccountType::Expense
                         && !self.books.provisional.contains(&l.account)
                         && !l.left.is_zero()
                 });
