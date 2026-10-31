@@ -92,7 +92,7 @@ async fn detach_in(
     let shares: Vec<&Share> =
         split.shares.iter().filter(|s| s.transaction_id == transaction).collect();
     if shares.is_empty() {
-        bail!("這筆不在「{}」裡", split.title);
+        bail!("這筆無佇「{}」裡", split.title);
     }
     for share in &shares {
         sqlx::query("DELETE FROM share WHERE id = ?").bind(share.id).execute(&mut *db).await?;

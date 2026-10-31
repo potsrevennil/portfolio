@@ -46,7 +46,7 @@ pub struct WriteOff {
 /// Creates a split. A netted one's account is created if new; it must not mix
 /// with `Split:X:A` accounts.
 pub async fn create(pool: &SqlitePool, books: &Books, title: &str, shape: &Shape) -> Result<i64> {
-    let title = named(title, "分帳要有名")?;
+    let title = named(title, "分數愛有名")?;
     let mut db = pool.begin().await?;
     let account = match shape {
         Shape::PerPerson => None,
@@ -63,14 +63,14 @@ pub async fn create(pool: &SqlitePool, books: &Books, title: &str, shape: &Shape
 }
 
 pub async fn rename(pool: &SqlitePool, id: i64, title: &str) -> Result<()> {
-    let title = named(title, "分帳要有名")?;
+    let title = named(title, "分數愛有名")?;
     let renamed = sqlx::query("UPDATE split SET title = ? WHERE id = ?")
         .bind(title)
         .bind(id)
         .execute(pool)
         .await?;
     match renamed.rows_affected() {
-        0 => bail!("查無分帳 {id}"),
+        0 => bail!("查無分數 {id}"),
         _ => Ok(()),
     }
 }
@@ -126,7 +126,7 @@ async fn repoint(
     };
     let mut uncategorized = line.legs.iter().filter(is_uncategorized);
     let (Some(leg), None) = (uncategorized.next(), uncategorized.next()) else {
-        bail!("這筆要有一筆未分類，才能改成還款");
+        bail!("這筆愛有一跤未分類");
     };
     review::move_leg_in(db, &books.statements, line.id, leg.posting_id, account, false).await
 }
@@ -145,7 +145,7 @@ pub async fn attach(
     let mut db = pool.begin().await?;
     let split = load(&mut db, split_id).await?;
     if split.status() == Status::Settled {
-        bail!("「{}」已經結清了", split.title);
+        bail!("「{}」已經清矣", split.title);
     }
     let owners = Owners::load(&mut db).await?;
     let linking = Linking { split: &split, owners: &owners, books };
@@ -171,7 +171,7 @@ pub async fn attach(
                 Shape::Netted { account: netted } => netted == account,
             };
             if !fits {
-                bail!("「{account}」不是「{}」的人或群組的帳戶", split.title);
+                bail!("「{account}」毋是「{}」的口座", split.title);
             }
             let before = review::baseline(&mut db).await?;
             repoint(&mut db, books, &found, account).await?;
@@ -200,24 +200,24 @@ pub async fn write_off(
         Shape::Netted { account } if *account == w.account => {
             (None, split.balance.get(&w.currency).copied().unwrap_or_default())
         }
-        Shape::Netted { account } => bail!("這個分帳的帳戶是「{account}」"),
+        Shape::Netted { account } => bail!("這个分數的口座是「{account}」"),
         Shape::PerPerson => {
             let owners = Owners::load(&mut db).await?;
             let person = owners
                 .by_account
                 .get(&w.account)
                 .copied()
-                .with_context(|| format!("「{}」還沒指定是誰的帳", w.account))?;
+                .with_context(|| format!("「{}」猶未指定是誰的數", w.account))?;
             let owed = split.owed().get(&(person, w.currency)).copied().unwrap_or_default();
             (Some(person), owed)
         }
     };
     if owed <= Decimal::ZERO {
-        bail!("「{}」沒有對方欠你的 {} 可以算冇數", split.title, w.currency);
+        bail!("「{}」無人欠你 {}，袂使算冇數", split.title, w.currency);
     }
     let amount = w.amount.unwrap_or(owed);
     if amount <= Decimal::ZERO || amount > owed {
-        bail!("冇數的金額要在 0 到 {owed} 之間");
+        bail!("冇數的金額愛佇 0 到 {owed} 之間");
     }
     let before = review::baseline(&mut db).await?;
     ensure_account(&mut db, &books.labels, BAD_DEBT).await?;

@@ -119,7 +119,7 @@ pub(super) async fn load(db: &mut SqliteConnection, id: i64) -> Result<Split> {
         .bind(id)
         .fetch_optional(&mut *db)
         .await?
-        .with_context(|| format!("查無分帳 {id}"))?;
+        .with_context(|| format!("查無分數 {id}"))?;
     let shares: Vec<ShareRow> =
         sqlx::query_as(&format!("{SHARE_ROWS} WHERE r.split_id = ? ORDER BY t.date, r.id"))
             .bind(id)

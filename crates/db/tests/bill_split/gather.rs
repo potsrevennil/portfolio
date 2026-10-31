@@ -120,7 +120,7 @@ async fn gathering_a_line_twice_is_refused() {
     assert_eq!(bill_split::get(&l.pool, split).await.unwrap().shares.len(), 1);
 
     let refused = bill_split::gather(&l.pool, &l.books, split, &[line]).await.unwrap_err();
-    assert!(refused.to_string().contains("已經在"), "{refused}");
+    assert!(refused.to_string().contains("已經佇"), "{refused}");
 }
 
 #[tokio::test]

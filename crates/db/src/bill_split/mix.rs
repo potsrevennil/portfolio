@@ -19,11 +19,7 @@ pub struct Mixed {
 
 impl fmt::Display for Mixed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "「{}」和「{}」不可混用：一個群組要嘛算總額，要嘛算每個人",
-            self.account, self.with
-        )
+        write!(f, "「{}」和「{}」袂使做伙用", self.account, self.with)
     }
 }
 
@@ -65,7 +61,7 @@ pub(super) async fn claim(
     asked: Asked,
 ) -> Result<i64> {
     if !books.holds(path) {
-        bail!("「{path}」不是分帳底下的帳戶");
+        bail!("「{path}」毋是分數下跤的口座");
     }
     Uses::load(db, books).await?.check(path, asked)?;
     ensure_account(db, &books.labels, path).await

@@ -187,7 +187,7 @@ pub(super) fn allocate(
 ) -> Result<Decimal> {
     let most = match owed {
         Some(owed) if !opposes(left, owed) => {
-            bail!("這筆不是還款：和欠的方向相同，或者已經沒有欠")
+            bail!("這筆毋是還款")
         }
         Some(owed) => left.abs().min(owed.abs()),
         None => left.abs(),
@@ -196,9 +196,9 @@ pub(super) fn allocate(
         None if left.is_sign_negative() => Ok(-most),
         None => Ok(most),
         Some(a) if a.is_zero() || a.is_sign_negative() != left.is_sign_negative() => {
-            bail!("還款金額的方向和這筆不同")
+            bail!("還款金額方向和這筆無仝")
         }
-        Some(a) if a.abs() > most => bail!("還款金額超過這筆或還欠的 {most}"),
+        Some(a) if a.abs() > most => bail!("還款金額超過 {most}"),
         Some(a) => Ok(a),
     }
 }

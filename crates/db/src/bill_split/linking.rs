@@ -64,7 +64,7 @@ pub(super) struct Linking<'a> {
 impl Linking<'_> {
     fn refuse_held(&self, line: &Line) -> Result<()> {
         match self.split.holds(line.id) {
-            true => bail!("這筆已經在「{}」裡", self.split.title),
+            true => bail!("這筆已經佇「{}」裡", self.split.title),
             false => Ok(()),
         }
     }
@@ -85,7 +85,7 @@ impl Linking<'_> {
                 Shape::PerPerson => match self.owners.by_account.get(&leg.account) {
                     Some(person) => out.push((leg, Some(*person))),
                     None if self.owners.netted.contains(&leg.account) => {}
-                    None => bail!("「{}」還沒指定是誰的帳，先指定才能加進分帳", leg.account),
+                    None => bail!("「{}」猶未指定是誰的數", leg.account),
                 },
             }
         }
@@ -131,7 +131,7 @@ impl Linking<'_> {
             }
         };
         if targets.is_empty() {
-            bail!("這筆沒有「{}」可以算的腳：先分好再加進來", self.split.title);
+            bail!("這筆無「{}」會使算的跤", self.split.title);
         }
         let legs = targets.into_iter().map(|(leg, person)| LinkLeg {
             posting_id: leg.posting_id,
@@ -160,7 +160,7 @@ impl Linking<'_> {
             .filter(|(leg, _)| how.account.as_deref().is_none_or(|a| a == leg.account))
             .collect();
         if how.amount.is_some() && taken.len() > 1 {
-            bail!("這筆有幾個分帳的腳，不能只寫一個金額");
+            bail!("這筆拆分做幾若个數，袂使干焦寫一个金額");
         }
         let mut owed = self.split.owed();
         let mut legs = Vec::new();
@@ -188,7 +188,7 @@ impl Linking<'_> {
         }
         if legs.is_empty() {
             self.refuse_held(line)?;
-            bail!("這筆不是「{}」的還款：沒有人的欠款對得上", self.split.title);
+            bail!("這筆毋是「{}」的還款：無人的欠款對會著", self.split.title);
         }
         link(db, self.split, line.id, legs).await
     }

@@ -27,13 +27,13 @@ async fn netted_and_per_person_never_mix_under_one_group() {
     // Alice holds Split:Gear:Alice, so Split:Gear cannot be netted.
     let gear = Shape::Netted { account: "Assets:Split:Gear".into() };
     let refused = bill_split::create(&l.pool, &l.books, "露營", &gear).await.unwrap_err();
-    assert!(refused.to_string().contains("不可混用"), "{refused}");
+    assert!(refused.to_string().contains("做伙用"), "{refused}");
 
     // And a netted group's account cannot then go to a person, nor its child.
     l.netted("社團", CREW).await;
     for path in [CREW.to_string(), format!("{CREW}:Alice")] {
         let refused = bill_split::assign(&l.pool, &l.books, l.alice, &path).await.unwrap_err();
-        assert!(refused.to_string().contains("不可混用"), "{refused}");
+        assert!(refused.to_string().contains("做伙用"), "{refused}");
     }
 
     // A second netted split on the same account is fine: the choice is the group's.
