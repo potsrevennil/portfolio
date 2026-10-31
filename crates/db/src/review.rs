@@ -331,11 +331,6 @@ pub async fn move_category(
 ) -> Result<()> {
     let mut db = pool.acquire().await?;
     live(&mut db, id).await?;
-    let narration: Option<String> =
-        sqlx::query_scalar("SELECT narration FROM transactions WHERE id = ?")
-            .bind(id)
-            .fetch_one(&mut *db)
-            .await?;
     let rows = postings_of(&mut db, id).await?;
     let mut categories = Vec::new();
     let mut unstated = Vec::new();
@@ -356,7 +351,29 @@ pub async fn move_category(
         ([], []) => bail!("這筆是口座之間的轉帳，愛開來改"),
         _ => bail!("這筆有幾若个口座會當改，愛開來改"),
     };
-    let legs = rows
+    let mut db = pool.begin().await?;
+    let before = baseline(&mut db).await?;
+    move_leg_in(&mut db, statements, id, leg, to, confirm).await?;
+    gated(db, before).await
+}
+
+/// Moves one leg of a transaction to `to`, inside the caller's transaction and
+/// ungated, with the rest of it as it stands.
+pub(crate) async fn move_leg_in(
+    db: &mut SqliteConnection,
+    statements: &StatementAccounts,
+    id: i64,
+    leg: i64,
+    to: &str,
+    confirm: bool,
+) -> Result<()> {
+    let narration: Option<String> =
+        sqlx::query_scalar("SELECT narration FROM transactions WHERE id = ?")
+            .bind(id)
+            .fetch_one(&mut *db)
+            .await?;
+    let legs = postings_of(db, id)
+        .await?
         .iter()
         .map(|r| {
             Ok(LegEdit {
@@ -370,7 +387,7 @@ pub async fn move_category(
             })
         })
         .collect::<Result<_>>()?;
-    edit(pool, statements, id, &Edit { narration, legs, confirm }).await
+    edit_in(db, statements, id, &Edit { narration, legs, confirm }, Origin::Manual).await
 }
 
 /// Opens an account under one the chart already has, and returns its path.
@@ -419,7 +436,7 @@ pub async fn open_account(pool: &SqlitePool, parent: &str, name: &str) -> Result
 }
 
 /// Refuses a transaction that is not there to change.
-async fn live(db: &mut SqliteConnection, id: i64) -> Result<()> {
+pub(crate) async fn live(db: &mut SqliteConnection, id: i64) -> Result<()> {
     let deleted: Option<Option<String>> =
         sqlx::query_scalar("SELECT deleted_at FROM transactions WHERE id = ?")
             .bind(id)

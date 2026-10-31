@@ -166,9 +166,8 @@ async fn a_repayment_is_refused_on_a_stranger_or_a_line_with_nothing_to_move() {
     assert!(refused.to_string().contains("未分類"), "{refused}");
 }
 
-#[tokio::test]
-async fn a_named_account_narrows_a_repayment_to_that_leg() {
-    let l = Ledger::new().await;
+/// A split Alice and Bob each owe in, and one line repaying them both.
+async fn owed_by_both(l: &Ledger) -> (i64, i64) {
     let share = Attach::Share(None);
     let one = l.line("2026-01-10", &[(BANK, "-300"), (ALICE, "300")]).await;
     let two = l.line("2026-01-11", &[(BANK, "-200"), (BOB, "200")]).await;
@@ -176,6 +175,13 @@ async fn a_named_account_narrows_a_repayment_to_that_leg() {
     let split = l.per_person("晚餐").await;
     bill_split::attach(&l.pool, &l.books, split, one, &share).await.unwrap();
     bill_split::attach(&l.pool, &l.books, split, two, &share).await.unwrap();
+    (split, both)
+}
+
+#[tokio::test]
+async fn a_named_account_narrows_a_repayment_to_that_leg() {
+    let l = Ledger::new().await;
+    let (split, both) = owed_by_both(&l).await;
 
     let alice = to(ALICE);
     bill_split::attach(&l.pool, &l.books, split, both, &alice).await.unwrap();
@@ -189,13 +195,7 @@ async fn a_named_account_narrows_a_repayment_to_that_leg() {
 #[tokio::test]
 async fn the_other_leg_of_a_line_can_join_the_same_split_later() {
     let l = Ledger::new().await;
-    let share = Attach::Share(None);
-    let one = l.line("2026-01-10", &[(BANK, "-300"), (ALICE, "300")]).await;
-    let two = l.line("2026-01-11", &[(BANK, "-200"), (BOB, "200")]).await;
-    let both = l.line("2026-02-01", &[(BANK, "500"), (ALICE, "-300"), (BOB, "-200")]).await;
-    let split = l.per_person("晚餐").await;
-    bill_split::attach(&l.pool, &l.books, split, one, &share).await.unwrap();
-    bill_split::attach(&l.pool, &l.books, split, two, &share).await.unwrap();
+    let (split, both) = owed_by_both(&l).await;
 
     for account in [ALICE, BOB] {
         let how = to(account);

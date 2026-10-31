@@ -3,21 +3,21 @@
 
 use anyhow::Result;
 use db::{
-    bill_split::{open_for, unallocated, Books, OpenShare, Unallocated},
+    bill_split::{open_for, opposes, unallocated, Books, Unallocated},
     SqlitePool,
 };
+use ledger_types::currency::Currency;
 use rust_decimal::Decimal;
 
 use super::{Consumption, Engine, Match, MatchMode, Pool, Record};
 
-pub const MODE: &str = "split-repayment";
+const MODE: &str = "split-repayment";
 
 /// No date window: either side may arrive months apart. An exact amount wins,
 /// nearest in time; otherwise the oldest debts are repaid first, as far as the
 /// repayment goes. Candidates are what is owed and targets what came in, so
 /// their signs are opposite.
-#[derive(Default)]
-pub struct SplitRepaymentMode;
+struct SplitRepaymentMode;
 
 impl MatchMode for SplitRepaymentMode {
     fn name(&self) -> &'static str { MODE }
@@ -65,9 +65,7 @@ fn oldest_first(target: &Record, left: &mut [(&Record, Decimal)]) -> Vec<Consump
     let mut wanted = target.amount.abs();
     let mut consumed = Vec::new();
     for (candidate, remaining) in left.iter_mut() {
-        let repays = candidate.currency == target.currency
-            && !remaining.is_zero()
-            && remaining.is_sign_negative() != target.amount.is_sign_negative();
+        let repays = candidate.currency == target.currency && opposes(*remaining, target.amount);
         if !repays || wanted.is_zero() {
             continue;
         }
@@ -85,7 +83,7 @@ fn oldest_first(target: &Record, left: &mut [(&Record, Decimal)]) -> Vec<Consump
 
 /// A repayment and the splits it could settle.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Suggestion {
+pub struct RepaymentMatch {
     pub repayment: Unallocated,
     /// Split and how much of the repayment goes there, signed as
     /// `bill_split::Repayment::amount` takes it.
@@ -94,11 +92,11 @@ pub struct Suggestion {
     pub residual: Decimal,
 }
 
-/// Suggestions for one person, over all their accounts.
-pub async fn suggest(pool: &SqlitePool, books: &Books, person: i64) -> Result<Vec<Suggestion>> {
+/// What one person's repayments could settle, over all their accounts.
+pub async fn suggest(pool: &SqlitePool, books: &Books, person: i64) -> Result<Vec<RepaymentMatch>> {
     let repayments = unallocated(pool, books, person).await?;
-    let open: Vec<OpenShare> = open_for(pool, person).await?;
-    let record = |ref_id: usize, date, amount, currency: ledger_types::currency::Currency| Record {
+    let open = open_for(pool, person).await?;
+    let record = |ref_id: usize, date, amount, currency: Currency| Record {
         ref_id: ref_id as i64,
         date,
         amount,
@@ -112,7 +110,7 @@ pub async fn suggest(pool: &SqlitePool, books: &Books, person: i64) -> Result<Ve
     Ok(outcome
         .matches
         .into_iter()
-        .map(|m| Suggestion {
+        .map(|m| RepaymentMatch {
             repayment: repayments[m.target as usize].clone(),
             settles: m
                 .consumed

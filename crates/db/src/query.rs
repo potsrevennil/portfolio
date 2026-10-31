@@ -454,6 +454,18 @@ impl LedgerData {
 /// by ascending date. The same shape the `portfolio` module already speaks.
 pub type PriceTable = std::collections::HashMap<String, Vec<StockPrice>>;
 
+/// What `(key, amount, currency)` posting rows sum to, per key and currency.
+pub(crate) fn sum_postings<K: Ord>(
+    rows: Vec<(K, String, String)>,
+) -> Result<BTreeMap<K, BTreeMap<Currency, Decimal>>> {
+    let mut out: BTreeMap<K, BTreeMap<Currency, Decimal>> = BTreeMap::new();
+    for (key, amount, currency) in rows {
+        let amount: Decimal = field("posting amount", &amount)?;
+        *out.entry(key).or_default().entry(field("currency", &currency)?).or_default() += amount;
+    }
+    Ok(out)
+}
+
 /// One account's own balance by currency, through `as_of` where given, on the
 /// caller's connection: without the rest of the ledger, for what asks per
 /// account.
@@ -462,8 +474,8 @@ pub(crate) async fn account_balance(
     path: &str,
     as_of: Option<NaiveDate>,
 ) -> Result<BTreeMap<Currency, Decimal>> {
-    let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT p.amount, p.currency FROM postings p
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT a.path, p.amount, p.currency FROM postings p
          JOIN accounts a ON a.id = p.account_id
          JOIN transactions t ON t.id = p.transaction_id
          WHERE a.path = ?1 AND (?2 IS NULL OR t.date <= ?2)",
@@ -472,12 +484,7 @@ pub(crate) async fn account_balance(
     .bind(as_of.map(|d| d.to_string()))
     .fetch_all(conn)
     .await?;
-    let mut balance = BTreeMap::new();
-    for (amount, currency) in rows {
-        let amount: Decimal = field("posting amount", &amount)?;
-        *balance.entry(field("currency", &currency)?).or_default() += amount;
-    }
-    Ok(balance)
+    Ok(sum_postings(rows)?.remove(path).unwrap_or_default())
 }
 
 /// Per-account, per-currency balances as of a date.

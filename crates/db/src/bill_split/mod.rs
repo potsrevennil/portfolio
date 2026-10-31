@@ -21,7 +21,7 @@ pub use detach::{delete, detach};
 pub use linking::Repayment;
 pub(crate) use mix::mixed;
 pub use mix::Mixed;
-pub use model::{Closed, Closing, Person, Role, Shape, Share, Split, Status};
+pub use model::{opposes, Closed, Closing, Person, Role, Shape, Share, Split, Status};
 pub use people::{add_person, assign, people, rename_person, unassign};
 pub(crate) use read::held;
 pub use store::{attach, create, gather, rename, write_off, Attach, WriteOff};

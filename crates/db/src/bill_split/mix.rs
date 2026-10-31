@@ -3,13 +3,14 @@
 
 use std::{collections::BTreeSet, fmt};
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 use ledger::accounts::in_subtree;
 use sqlx::SqliteConnection;
 
 use super::{read::Owners, Books};
+use crate::{import::ensure_account, query::LedgerData};
 
-/// `account` was asked to share a group with `with`, in the other shape.
+/// `account` shares a group with `with`, which is settled the other shape.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mixed {
     pub account: String,
@@ -38,19 +39,36 @@ fn nested<'a>(used: impl IntoIterator<Item = &'a String>, path: &str) -> Option<
 }
 
 /// Every account with postings that mixes with a netted group or a person's
-/// account. The balance gate holds each write to this, so it binds however a
-/// leg arrives. Accounts merely posted to don't mix with each other here: that
-/// counts when someone asks to net or own one, as [`Uses::check`] does.
-pub(crate) async fn mixed(db: &mut SqliteConnection) -> Result<Vec<Mixed>> {
-    let owners = Owners::load(&mut *db).await?;
-    Ok(posted(db)
-        .await?
+/// account. A queue or engine write that adds one is refused, an import books
+/// its reading and reports it, and a count stops while any is there. Accounts
+/// merely posted to don't mix with each other here: that counts when someone
+/// asks to net or own one, as [`Uses::check`] does.
+pub(crate) async fn mixed(db: &mut SqliteConnection, data: &LedgerData) -> Result<Vec<Mixed>> {
+    let owners = Owners::load(db).await?;
+    let posted: BTreeSet<&str> =
+        data.postings.iter().map(|p| data.accounts[&p.account_id].path.as_str()).collect();
+    Ok(posted
         .into_iter()
         .filter_map(|account| {
-            let with = nested(owners.settled(), &account)?.to_string();
-            Some(Mixed { account, with })
+            let with = nested(owners.settled(), account)?.to_string();
+            Some(Mixed { account: account.to_string(), with })
         })
         .collect())
+}
+
+/// Takes `path` as a split account used as `asked`, creating it if new. Returns
+/// its id.
+pub(super) async fn claim(
+    db: &mut SqliteConnection,
+    books: &Books,
+    path: &str,
+    asked: Asked,
+) -> Result<i64> {
+    if !books.holds(path) {
+        bail!("「{path}」不是分帳底下的帳戶");
+    }
+    Uses::load(db, books).await?.check(path, asked)?;
+    ensure_account(db, &books.labels, path).await
 }
 
 async fn posted(db: &mut SqliteConnection) -> Result<Vec<String>> {
@@ -63,7 +81,7 @@ async fn posted(db: &mut SqliteConnection) -> Result<Vec<String>> {
 
 /// What the split accounts are used for so far.
 #[derive(Debug, Default)]
-pub(super) struct Uses {
+struct Uses {
     known: Owners,
     /// Accounts with postings, whether or not any split knows them.
     posted: BTreeSet<String>,
@@ -76,14 +94,14 @@ pub(super) enum Asked {
 }
 
 impl Uses {
-    pub async fn load(db: &mut SqliteConnection, books: &Books) -> Result<Self> {
+    async fn load(db: &mut SqliteConnection, books: &Books) -> Result<Self> {
         let known = Owners::load(&mut *db).await?;
         let posted = posted(db).await?;
         Ok(Uses { known, posted: posted.into_iter().filter(|p| books.holds(p)).collect() })
     }
 
     /// Refuses using `path` as `asked` if that would mix the two shapes.
-    pub fn check(&self, path: &str, asked: Asked) -> Result<(), Mixed> {
+    fn check(&self, path: &str, asked: Asked) -> Result<(), Mixed> {
         match self.clash(path, asked) {
             Some(with) => Err(Mixed { account: path.to_string(), with: with.to_string() }),
             None => Ok(()),

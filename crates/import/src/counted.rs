@@ -92,6 +92,6 @@ pub async fn record(
     assertions::insert(db, &assertion).await?;
     let check = check::gate_with_counts(db, chart)
         .await
-        .context("the count disagrees with the ledger, so it was not recorded")?;
+        .context("the ledger fails its check with this count, so it was not recorded")?;
     Ok(Report { assertion, check })
 }

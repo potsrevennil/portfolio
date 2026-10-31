@@ -3,14 +3,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use chrono::NaiveDate;
 use ledger_types::currency::Currency;
 use rust_decimal::Decimal;
 use sqlx::SqliteConnection;
 
-use super::{Books, Role, Shape, Share, Split};
-use crate::query::{account_balance, field, AccountType};
+use super::{Books, Shape, Share, Split};
+use crate::{
+    query::{account_balance, field, sum_postings, AccountType},
+    review::live,
+};
 
 /// A leg a split holds, for the queue to refuse editing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,37 +35,33 @@ pub(crate) async fn held(db: &mut SqliteConnection, transaction: i64) -> Result<
     Ok(rows.into_iter().map(|(posting_id, title)| Held { posting_id, title }).collect())
 }
 
-const SPLIT_ROWS: &str = "SELECT s.id, s.title, s.kind, a.path FROM split s
+type Balance = BTreeMap<Currency, Decimal>;
+
+const SPLIT_ROWS: &str = "SELECT s.id, s.title, a.path FROM split s
     LEFT JOIN accounts a ON a.id = s.account_id";
 
 #[derive(sqlx::FromRow)]
 struct SplitRow {
     id: i64,
     title: String,
-    kind: String,
     path: Option<String>,
 }
 
-impl SplitRow {
-    fn shape(&self) -> Result<Shape> {
-        match (self.kind.as_str(), &self.path) {
-            ("netted", Some(account)) => Ok(Shape::Netted { account: account.clone() }),
-            ("per_person", None) => Ok(Shape::PerPerson),
-            (kind, path) => bail!("split {} is {kind} on {path:?}", self.id),
+impl From<Option<String>> for Shape {
+    fn from(netted_on: Option<String>) -> Self {
+        match netted_on {
+            Some(account) => Shape::Netted { account },
+            None => Shape::PerPerson,
         }
     }
+}
 
-    /// With its shares and, if netted, its account's balance.
-    async fn split(self, db: &mut SqliteConnection, shares: Vec<ShareRow>) -> Result<Split> {
-        let shape = self.shape()?;
-        let balance = match &shape {
-            Shape::Netted { account } => account_balance(db, account, None).await?,
-            Shape::PerPerson => BTreeMap::new(),
-        };
+impl SplitRow {
+    fn split(self, shares: Vec<ShareRow>, balance: Balance) -> Result<Split> {
         Ok(Split {
             id: self.id,
             title: self.title,
-            shape,
+            shape: self.path.into(),
             shares: shares.into_iter().map(Share::try_from).collect::<Result<_>>()?,
             balance,
         })
@@ -126,7 +125,11 @@ pub(super) async fn load(db: &mut SqliteConnection, id: i64) -> Result<Split> {
             .bind(id)
             .fetch_all(&mut *db)
             .await?;
-    row.split(db, shares).await
+    let balance = match &row.path {
+        Some(account) => account_balance(db, account, None).await?,
+        None => Balance::new(),
+    };
+    row.split(shares, balance)
 }
 
 /// Every split, oldest first.
@@ -139,12 +142,21 @@ pub(super) async fn all(db: &mut SqliteConnection) -> Result<Vec<Split>> {
     for share in shares {
         by_split.entry(share.split_id).or_default().push(share);
     }
-    let mut splits = Vec::with_capacity(rows.len());
-    for row in rows {
-        let shares = by_split.remove(&row.id).unwrap_or_default();
-        splits.push(row.split(db, shares).await?);
-    }
-    Ok(splits)
+    let netted: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT a.path, p.amount, p.currency FROM postings p
+         JOIN accounts a ON a.id = p.account_id
+         WHERE p.account_id IN (SELECT account_id FROM split)",
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    let balances = sum_postings(netted)?;
+    rows.into_iter()
+        .map(|row| {
+            let shares = by_split.remove(&row.id).unwrap_or_default();
+            let balance = row.path.as_ref().and_then(|p| balances.get(p)).cloned();
+            row.split(shares, balance.unwrap_or_default())
+        })
+        .collect()
 }
 
 /// One leg of a line, with how much of it splits hold already.
@@ -155,11 +167,8 @@ pub(super) struct Leg {
     pub account_type: AccountType,
     pub amount: Decimal,
     pub currency: Currency,
-    pub allocated: Decimal,
-}
-
-impl Leg {
-    pub fn left(&self) -> Decimal { self.amount - self.allocated }
+    /// What no split holds yet.
+    pub left: Decimal,
 }
 
 /// A transaction as the engine reads it.
@@ -199,13 +208,14 @@ async fn legs_of(
     }
     let mut out: BTreeMap<i64, Vec<Leg>> = BTreeMap::new();
     for (transaction, posting_id, account, account_type, amount, currency) in rows {
+        let amount: Decimal = field("posting amount", &amount)?;
         out.entry(transaction).or_default().push(Leg {
             posting_id,
             account,
             account_type: field("account type", &account_type)?,
-            amount: field("posting amount", &amount)?,
+            amount,
             currency: field("currency", &currency)?,
-            allocated: allocated.get(&posting_id).copied().unwrap_or_default(),
+            left: amount - allocated.get(&posting_id).copied().unwrap_or_default(),
         });
     }
     Ok(out)
@@ -213,15 +223,12 @@ async fn legs_of(
 
 /// A transaction still in the ledger.
 pub(super) async fn line(db: &mut SqliteConnection, id: i64) -> Result<Line> {
-    let (date, narration, deleted): (String, Option<String>, Option<String>) =
-        sqlx::query_as("SELECT date, narration, deleted_at FROM transactions WHERE id = ?")
+    live(db, id).await?;
+    let (date, narration): (String, Option<String>) =
+        sqlx::query_as("SELECT date, narration FROM transactions WHERE id = ?")
             .bind(id)
-            .fetch_optional(&mut *db)
-            .await?
-            .with_context(|| format!("查無交易 {id}"))?;
-    if deleted.is_some() {
-        bail!("這筆已經刪除了");
-    }
+            .fetch_one(&mut *db)
+            .await?;
     let legs = legs_of(db, "= ?", id).await?.remove(&id).unwrap_or_default();
     Ok(Line { id, date: field("transaction date", &date)?, narration, legs })
 }
@@ -256,7 +263,7 @@ impl Line {
     /// Anything booked to a category or equity, or moved between split
     /// accounts, is a share: the friend who fronted a dinner has a negative
     /// one.
-    pub fn role(&self, books: &Books) -> Role {
+    pub fn only_moves_money(&self, books: &Books) -> bool {
         let others = || self.legs.iter().filter(|l| !books.split_accounts.covers(&l.account));
         let booked = others().any(|l| {
             matches!(
@@ -264,10 +271,7 @@ impl Line {
                 AccountType::Income | AccountType::Expense | AccountType::Equity
             )
         });
-        match !booked && others().next().is_some() {
-            true => Role::Repayment,
-            false => Role::Share,
-        }
+        !booked && others().next().is_some()
     }
 }
 

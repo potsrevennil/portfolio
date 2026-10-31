@@ -12,7 +12,7 @@ use sqlx::SqlitePool;
 
 use super::{
     read::{all, line, lines_of, load, Line, Owners},
-    Books, Closed, Role, Shape, Split, Status,
+    Books, Closed, Role, Shape, Share, Split, Status,
 };
 
 /// Every split, oldest first; the caller filters by [`Split::status`].
@@ -125,19 +125,26 @@ pub struct OpenShare {
 /// Everything a person still owes, per split and currency, over all their
 /// accounts.
 pub async fn open_for(pool: &SqlitePool, person: i64) -> Result<Vec<OpenShare>> {
-    let mut out = Vec::new();
-    for split in list(pool).await? {
-        let theirs =
-            split.owed().into_iter().filter(|((who, _), owed)| *who == person && !owed.is_zero());
-        for ((_, currency), owed) in theirs {
-            let shares = split.shares.iter().filter(|s| s.role == Role::Share);
-            let same = shares.filter(|s| s.person == Some(person) && s.currency == currency);
-            if let Some(since) = same.map(|s| s.date).min() {
-                out.push(OpenShare { split_id: split.id, currency, owed, since });
-            }
-        }
-    }
-    Ok(out)
+    let splits = list(pool).await?;
+    Ok(splits
+        .iter()
+        .flat_map(|split| {
+            let since = move |currency: Currency| {
+                let share = |s: &&Share| {
+                    s.role == Role::Share && s.person == Some(person) && s.currency == currency
+                };
+                split.shares.iter().filter(share).map(|s| s.date).min()
+            };
+            split
+                .owed()
+                .into_iter()
+                .filter(move |((who, _), owed)| *who == person && !owed.is_zero())
+                .filter_map(move |((_, currency), owed)| {
+                    let since = since(currency)?;
+                    Some(OpenShare { split_id: split.id, currency, owed, since })
+                })
+        })
+        .collect())
 }
 
 /// A leg on a person's account that looks like a repayment, with what no split
@@ -162,25 +169,23 @@ pub async fn unallocated(
 ) -> Result<Vec<Unallocated>> {
     let conn = &mut *pool.acquire().await?;
     let owners = Owners::load(conn).await?;
-    let mut out = Vec::new();
-    for found in lines_of(conn, person).await? {
-        if found.role(books) != Role::Repayment {
-            continue;
-        }
-        for leg in &found.legs {
-            let theirs = owners.by_account.get(&leg.account) == Some(&person);
-            if theirs && !leg.left().is_zero() {
-                out.push(Unallocated {
-                    posting_id: leg.posting_id,
-                    transaction_id: found.id,
-                    date: found.date,
-                    narration: found.narration.clone(),
-                    account: leg.account.clone(),
-                    currency: leg.currency,
-                    left: leg.left(),
-                });
-            }
-        }
-    }
-    Ok(out)
+    let lines = lines_of(conn, person).await?;
+    Ok(lines
+        .iter()
+        .filter(|found| found.only_moves_money(books))
+        .flat_map(|found| {
+            let theirs = found.legs.iter().filter(|leg| {
+                owners.by_account.get(&leg.account) == Some(&person) && !leg.left.is_zero()
+            });
+            theirs.map(move |leg| Unallocated {
+                posting_id: leg.posting_id,
+                transaction_id: found.id,
+                date: found.date,
+                narration: found.narration.clone(),
+                account: leg.account.clone(),
+                currency: leg.currency,
+                left: leg.left,
+            })
+        })
+        .collect())
 }

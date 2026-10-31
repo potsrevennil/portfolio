@@ -19,6 +19,17 @@ use crate::{
     review::{self, Edit, LegEdit},
 };
 
+impl From<&Leg> for LegEdit {
+    fn from(l: &Leg) -> Self {
+        LegEdit {
+            posting_id: Some(l.posting_id),
+            account: l.account.clone(),
+            amount: l.amount,
+            currency: l.currency,
+        }
+    }
+}
+
 /// Returns what `released` held to 未分類, and the line to the queue. Releasing
 /// a share also returns the line's categories, since the engine wrote those
 /// with it; a repayment only moved its own leg. The money legs stay, and so do

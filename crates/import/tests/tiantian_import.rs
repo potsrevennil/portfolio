@@ -415,7 +415,7 @@ async fn a_record_into_a_netted_group_is_booked_and_reported() -> Result<()> {
         assert_eq!(report.check.mixed, [mixed.clone()], "{report}");
         let mut conn = f.pool.acquire().await?;
         let refused = check::gate(&mut conn).await.expect_err("the group is mixed");
-        assert_eq!(refused.downcast::<Mixed>()?, mixed);
+        assert!(format!("{refused:#}").contains(&mixed.to_string()), "{refused:#}");
     }
     Ok(())
 }

@@ -2,7 +2,7 @@
 //! group against the matching person or netted account. The balances are input;
 //! fetching them is the Splitwise importer's job.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
 use chrono::NaiveDate;
@@ -72,9 +72,7 @@ pub async fn anchor_check(
                 account_balance(conn, path, Some(as_of)).await?
             }
         };
-        let mut currencies: Vec<Currency> = ours.keys().chain(theirs.keys()).copied().collect();
-        currencies.sort();
-        currencies.dedup();
+        let currencies: BTreeSet<Currency> = ours.keys().chain(theirs.keys()).copied().collect();
         for currency in currencies {
             let ledger = ours.get(&currency).copied().unwrap_or_default();
             let splitwise = theirs.get(&currency).copied().unwrap_or_default();

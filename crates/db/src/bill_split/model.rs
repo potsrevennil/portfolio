@@ -172,7 +172,7 @@ pub(super) fn named<'a>(name: &'a str, refusal: &str) -> Result<&'a str> {
 }
 
 /// Whether a posting with `left` unallocated runs against what `owed` says.
-pub(super) fn opposes(left: Decimal, owed: Decimal) -> bool {
+pub fn opposes(left: Decimal, owed: Decimal) -> bool {
     !left.is_zero() && !owed.is_zero() && left.is_sign_negative() != owed.is_sign_negative()
 }
 

@@ -136,7 +136,11 @@ impl Cli {
                         anyhow::bail!("no balance figures: nothing vouches for this ledger")
                     }
                     (false, _) => {
-                        anyhow::bail!("{} balance figures failed", report.mismatches.len())
+                        anyhow::bail!(
+                            "{} balance figures failed, {} split accounts mixed",
+                            report.mismatches.len(),
+                            report.mixed.len()
+                        )
                     }
                 }
             }

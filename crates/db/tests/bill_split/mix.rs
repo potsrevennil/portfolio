@@ -1,16 +1,15 @@
-//! A group is netted or per-person, whichever way a leg arrives. 天天記帳's
-//! test in `crates/import` follows a record there through the import's gate.
+//! A write through the queue can't mix a netted group with its people. An
+//! import books such a leg and reports it: see 天天記帳's test in
+//! `crates/import`.
 
 use anyhow::Error;
 use db::{
     bill_split::Mixed,
-    check,
-    import::{self, Origin, Posting, Transaction},
+    import,
     review::{self, Edit, Manual, StatementAccounts},
 };
-use ledger::{labels::Labels, model::Source};
+use ledger::labels::Labels;
 use ledger_types::currency::Currency;
-use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
 use crate::fixture::*;
@@ -27,16 +26,6 @@ async fn netted_crew(l: &Ledger) {
     import::ensure_account(&mut db, &Labels::default(), IN_CREW).await.unwrap();
     drop(db);
     l.netted("團體", CREW).await;
-}
-
-fn posting(account: &str, amount: Decimal) -> Posting {
-    Posting {
-        account: account.to_string(),
-        amount,
-        currency: Currency::TWD,
-        tags: None,
-        origin: Some(Origin::Rule),
-    }
 }
 
 /// A netted group and a 未分類 line.
@@ -101,22 +90,4 @@ async fn an_edit_leaves_a_leg_already_there_alone() {
         ..l.rewrite(line, &[(BANK, dec!(-100)), (IN_CREW, dec!(100))]).await
     };
     review::edit(&l.pool, &StatementAccounts::default(), line, &note).await.unwrap();
-}
-
-#[tokio::test]
-async fn an_import_cannot_gate_with_a_leg_in_a_netted_group() {
-    let l = Ledger::new().await;
-    l.netted("團體", CREW).await;
-    let mut db = l.pool.begin().await.unwrap();
-    let txn = Transaction {
-        date: d(2026, 1, 10),
-        payee: None,
-        narration: None,
-        source: Source::Tiantian,
-        external_ref: Some("synthetic:1".into()),
-        import_batch_id: None,
-        postings: vec![posting(BANK, dec!(-100)), posting(IN_CREW, dec!(100))],
-    };
-    import::insert_deduped(&mut db, &Labels::default(), &txn).await.unwrap();
-    refused_with(check::gate(&mut db).await.unwrap_err(), CREW);
 }

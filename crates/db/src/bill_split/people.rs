@@ -9,12 +9,12 @@ use rust_decimal::Decimal;
 use sqlx::{SqliteConnection, SqlitePool};
 
 use super::{
-    mix::{Asked, Uses},
+    mix::{claim, Asked},
     model::named,
     read::Owners,
     Books, Person,
 };
-use crate::{import::ensure_account, query::field};
+use crate::query::sum_postings;
 
 pub async fn add_person(pool: &SqlitePool, name: &str) -> Result<i64> {
     let name = named(name, "名要寫")?;
@@ -62,12 +62,8 @@ pub(super) async fn known(db: &mut SqliteConnection, person: i64) -> Result<()> 
 /// account a payee settles on is never guessed: this list and the caller say.
 pub async fn assign(pool: &SqlitePool, books: &Books, person: i64, path: &str) -> Result<()> {
     let mut db = pool.begin().await?;
-    if !books.holds(path) {
-        bail!("「{path}」不是分帳底下的帳戶");
-    }
     known(&mut db, person).await?;
-    Uses::load(&mut db, books).await?.check(path, Asked::Person)?;
-    let account = ensure_account(&mut db, &books.labels, path).await?;
+    let account = claim(&mut db, books, path, Asked::Person).await?;
     let linked = sqlx::query(
         "INSERT INTO person_account (account_id, person_id) VALUES (?, ?)
          ON CONFLICT (account_id) DO NOTHING",
@@ -135,7 +131,7 @@ pub(super) async fn balances(
     db: &mut SqliteConnection,
     as_of: Option<NaiveDate>,
 ) -> Result<BTreeMap<i64, BTreeMap<Currency, Decimal>>> {
-    let rows: Vec<(i64, String, String)> = sqlx::query_as(
+    let rows = sqlx::query_as(
         "SELECT o.person_id, p.amount, p.currency FROM postings p
          JOIN person_account o ON o.account_id = p.account_id
          JOIN transactions t ON t.id = p.transaction_id
@@ -145,10 +141,5 @@ pub(super) async fn balances(
     .fetch_all(db)
     .await
     .context("reading what people owe")?;
-    let mut out: BTreeMap<i64, BTreeMap<Currency, Decimal>> = BTreeMap::new();
-    for (person, amount, currency) in rows {
-        let amount: Decimal = field("posting amount", &amount)?;
-        *out.entry(person).or_default().entry(field("currency", &currency)?).or_default() += amount;
-    }
-    Ok(out)
+    sum_postings(rows)
 }

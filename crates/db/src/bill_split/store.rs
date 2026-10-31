@@ -14,14 +14,14 @@ use sqlx::{SqliteConnection, SqlitePool};
 
 use super::{
     linking::{link, LinkLeg, Linking, Repayment},
-    mix::{Asked, Uses},
+    mix::{claim, Asked},
     model::named,
     read::{line, load, Leg, Line, Owners},
     Books, Role, Shape, Status, BAD_DEBT,
 };
 use crate::{
     import::{ensure_account, Origin},
-    review::{self, Edit, LegEdit, Manual},
+    review::{self, Edit, Manual},
 };
 
 /// How a transaction joins a split.
@@ -43,17 +43,6 @@ pub struct WriteOff {
     pub note: Option<String>,
 }
 
-impl From<&Leg> for LegEdit {
-    fn from(l: &Leg) -> Self {
-        LegEdit {
-            posting_id: Some(l.posting_id),
-            account: l.account.clone(),
-            amount: l.amount,
-            currency: l.currency,
-        }
-    }
-}
-
 /// Creates a split. A netted one's account is created if new; it must not mix
 /// with `Split:X:A` accounts.
 pub async fn create(pool: &SqlitePool, books: &Books, title: &str, shape: &Shape) -> Result<i64> {
@@ -61,21 +50,10 @@ pub async fn create(pool: &SqlitePool, books: &Books, title: &str, shape: &Shape
     let mut db = pool.begin().await?;
     let account = match shape {
         Shape::PerPerson => None,
-        Shape::Netted { account } => {
-            if !books.holds(account) {
-                bail!("「{account}」不是分帳底下的帳戶");
-            }
-            Uses::load(&mut db, books).await?.check(account, Asked::Netted)?;
-            Some(ensure_account(&mut db, &books.labels, account).await?)
-        }
+        Shape::Netted { account } => Some(claim(&mut db, books, account, Asked::Netted).await?),
     };
-    let kind = match shape {
-        Shape::PerPerson => "per_person",
-        Shape::Netted { .. } => "netted",
-    };
-    let id = sqlx::query("INSERT INTO split (title, kind, account_id) VALUES (?, ?, ?)")
+    let id = sqlx::query("INSERT INTO split (title, account_id) VALUES (?, ?)")
         .bind(title)
-        .bind(kind)
         .bind(account)
         .execute(&mut *db)
         .await?
@@ -118,7 +96,7 @@ pub async fn gather(
     lines.sort_by_key(|l| (l.date, l.id));
     // Booked shares first: a repayment may be older than what it repays.
     let (moving, booked): (Vec<Line>, Vec<Line>) =
-        lines.into_iter().partition(|l| l.role(books) == Role::Repayment);
+        lines.into_iter().partition(|l| l.only_moves_money(books));
     let linking = Linking { split: &split, owners: &owners, books };
     for line in &booked {
         linking.shares(&mut db, line, false).await?;
@@ -150,16 +128,7 @@ async fn repoint(
     let (Some(leg), None) = (uncategorized.next(), uncategorized.next()) else {
         bail!("這筆要有一筆未分類，才能改成還款");
     };
-    let legs = line
-        .legs
-        .iter()
-        .map(|l| match l.posting_id == leg.posting_id {
-            true => LegEdit { account: account.to_string(), ..l.into() },
-            false => l.into(),
-        })
-        .collect();
-    let edit = Edit { narration: line.narration.clone(), legs, confirm: false };
-    review::edit_in(db, &books.statements, line.id, &edit, Origin::Manual).await
+    review::move_leg_in(db, &books.statements, line.id, leg.posting_id, account, false).await
 }
 
 /// Adds one transaction to an open or partial split. `Attach::Share` with an
@@ -181,26 +150,22 @@ pub async fn attach(
     let owners = Owners::load(&mut db).await?;
     let linking = Linking { split: &split, owners: &owners, books };
     let found = line(&mut db, transaction).await?;
-    let target = match how {
-        Attach::Share(_) => None,
-        Attach::Repayment(repayment) => repayment
-            .account
-            .as_deref()
-            .filter(|account| !found.legs.iter().any(|l| l.account == *account)),
-    };
-    match (how, target) {
-        (Attach::Share(Some(edit)), _) => {
+    let on_line = |account: &str| found.legs.iter().any(|l| l.account == account);
+    match how {
+        Attach::Share(Some(edit)) => {
             let before = review::baseline(&mut db).await?;
             review::edit_in(&mut db, &books.statements, transaction, edit, Origin::Manual).await?;
             let found = line(&mut db, transaction).await?;
             linking.shares(&mut db, &found, true).await?;
             review::gated(db, before).await
         }
-        (Attach::Share(None), _) => {
+        Attach::Share(None) => {
             linking.shares(&mut db, &found, false).await?;
             Ok(db.commit().await?)
         }
-        (Attach::Repayment(repayment), Some(account)) => {
+        Attach::Repayment(repayment @ Repayment { account: Some(account), .. })
+            if !on_line(account) =>
+        {
             let fits = match &split.shape {
                 Shape::PerPerson => owners.by_account.contains_key(account),
                 Shape::Netted { account: netted } => netted == account,
@@ -214,7 +179,7 @@ pub async fn attach(
             linking.repayments(&mut db, &found, repayment, true).await?;
             review::gated(db, before).await
         }
-        (Attach::Repayment(repayment), None) => {
+        Attach::Repayment(repayment) => {
             linking.repayments(&mut db, &found, repayment, false).await?;
             Ok(db.commit().await?)
         }
@@ -230,7 +195,6 @@ pub async fn write_off(
     w: &WriteOff,
 ) -> Result<i64> {
     let mut db = pool.begin().await?;
-    let before = review::baseline(&mut db).await?;
     let split = load(&mut db, split_id).await?;
     let (person, owed) = match &split.shape {
         Shape::Netted { account } if *account == w.account => {
@@ -255,6 +219,7 @@ pub async fn write_off(
     if amount <= Decimal::ZERO || amount > owed {
         bail!("冇數的金額要在 0 到 {owed} 之間");
     }
+    let before = review::baseline(&mut db).await?;
     ensure_account(&mut db, &books.labels, BAD_DEBT).await?;
     let manual = Manual {
         date: w.date,

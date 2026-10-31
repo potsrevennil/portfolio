@@ -1,8 +1,9 @@
 //! The invariant gate: every balance assertion must equal the balance the
-//! postings compute, per account, currency and period, and every holding
-//! assertion the balance the broker records replay to. Run after the journal
-//! load and after every import, inside the writer's transaction, so a drifting
-//! ledger never commits.
+//! postings compute, per account, currency and period, every holding assertion
+//! the balance the broker records replay to, and no split group may be netted
+//! and per-person at once. Holds the journal load, a count and every queue
+//! write, inside the writer's transaction; an import books its reading and
+//! reports what fails here instead.
 
 use std::{collections::BTreeMap, fmt};
 
@@ -186,12 +187,11 @@ async fn checked(conn: &mut SqliteConnection, counted: Option<&Chart>) -> Result
     if let Some(chart) = counted {
         report.uncounted = uncounted(&data, &assertions, chart);
     }
-    report.mixed = bill_split::mixed(conn).await?;
+    report.mixed = bill_split::mixed(conn, &data).await?;
     Ok(report)
 }
 
-/// [`check`], failing on any mismatch with the report as the error, or on a
-/// mixed group with [`Mixed`] as the error.
+/// [`check`], failing on any failure with the report as the error.
 pub async fn gate(conn: &mut SqliteConnection) -> Result<CheckReport> { passed(check(conn).await?) }
 
 /// [`with_counts`], failing as [`gate`] does.
@@ -200,10 +200,10 @@ pub async fn gate_with_counts(conn: &mut SqliteConnection, chart: &Chart) -> Res
 }
 
 fn passed(report: CheckReport) -> Result<CheckReport> {
-    match (report.mixed.first(), report.ok()) {
-        (Some(mixed), _) => Err(mixed.clone().into()),
-        (None, true) => Ok(report),
-        (None, false) => anyhow::bail!("balance check failed:\n{report}"),
+    if report.ok() {
+        Ok(report)
+    } else {
+        anyhow::bail!("balance check failed:\n{report}")
     }
 }
 

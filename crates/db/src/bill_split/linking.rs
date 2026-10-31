@@ -76,7 +76,7 @@ impl Linking<'_> {
         let mut out = Vec::new();
         for leg in &line.legs {
             let here = self.split.shares.iter().any(|s| s.posting_id == leg.posting_id);
-            if here || !self.books.split_accounts.covers(&leg.account) || leg.left().is_zero() {
+            if here || !self.books.split_accounts.covers(&leg.account) || leg.left.is_zero() {
                 continue;
             }
             match &self.split.shape {
@@ -104,7 +104,7 @@ impl Linking<'_> {
                     same.map(|s| s.amount).sum()
                 }
             };
-            opposes(leg.left(), against)
+            opposes(leg.left, against)
         }))
     }
 
@@ -118,16 +118,14 @@ impl Linking<'_> {
         rewrote: bool,
     ) -> Result<()> {
         let taken = self.takes(line)?;
-        if taken.is_empty() {
-            self.refuse_held(line)?;
-        }
         let (role, targets): (Role, Vec<(&Leg, Option<i64>)>) = match taken.is_empty() {
             false => (Role::Share, taken),
             true => {
+                self.refuse_held(line)?;
                 let own = line.legs.iter().filter(|l| {
                     l.account_type == AccountType::Expense
                         && !self.books.provisional.contains(&l.account)
-                        && !l.left().is_zero()
+                        && !l.left.is_zero()
                 });
                 (Role::Own, own.map(|l| (l, None)).collect())
             }
@@ -139,7 +137,7 @@ impl Linking<'_> {
             posting_id: leg.posting_id,
             role,
             person,
-            amount: leg.left(),
+            amount: leg.left,
             rewrote,
         });
         link(db, self.split, line.id, legs.collect()).await
@@ -171,14 +169,14 @@ impl Linking<'_> {
                 Some(person) => {
                     let still = owed.entry((person, leg.currency)).or_default();
                     // An amount the caller named is theirs to get right.
-                    if how.amount.is_none() && !opposes(leg.left(), *still) {
+                    if how.amount.is_none() && !opposes(leg.left, *still) {
                         continue;
                     }
-                    let amount = allocate(leg.left(), Some(*still), how.amount)?;
+                    let amount = allocate(leg.left, Some(*still), how.amount)?;
                     *still += amount;
                     amount
                 }
-                None => allocate(leg.left(), None, how.amount)?,
+                None => allocate(leg.left, None, how.amount)?,
             };
             legs.push(LinkLeg {
                 posting_id: leg.posting_id,
@@ -190,8 +188,6 @@ impl Linking<'_> {
         }
         if legs.is_empty() {
             self.refuse_held(line)?;
-        }
-        if legs.is_empty() {
             bail!("這筆不是「{}」的還款：沒有人的欠款對得上", self.split.title);
         }
         link(db, self.split, line.id, legs).await

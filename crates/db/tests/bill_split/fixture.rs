@@ -211,12 +211,7 @@ impl Ledger {
     pub async fn statement_closes(&self, account: &str, date: NaiveDate, closing: Decimal) {
         let assertion = BalanceAssertion {
             source: AssertionSource::Statement,
-            account: account.into(),
-            currency: Currency::TWD,
-            period_start: None,
-            opening: None,
-            period_end: date,
-            closing,
+            ..BalanceAssertion::counted(account, Currency::TWD, date, closing)
         };
         let mut db = self.pool.begin().await.unwrap();
         assertions::insert(&mut db, &assertion).await.unwrap();

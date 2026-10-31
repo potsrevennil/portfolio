@@ -1,4 +1,8 @@
-use db::bill_split::{self, Shape};
+use db::{
+    bill_split::{self, Shape},
+    import,
+};
+use ledger::labels::Labels;
 use ledger_types::currency::Currency;
 use rust_decimal_macros::dec;
 
@@ -39,11 +43,9 @@ async fn netted_and_per_person_never_mix_under_one_group() {
 #[tokio::test]
 async fn the_ledger_itself_counts_as_using_a_shape() {
     let l = Ledger::new().await;
-    sqlx::query("INSERT INTO accounts (path, label, type) VALUES (?, 'x', 'asset')")
-        .bind("Assets:Split:Team:Dana")
-        .execute(&l.pool)
-        .await
-        .unwrap();
+    let mut db = l.pool.acquire().await.unwrap();
+    import::ensure_account(&mut db, &Labels::default(), "Assets:Split:Team:Dana").await.unwrap();
+    drop(db);
     l.line("2026-01-01", &[(BANK, "-100"), ("Assets:Split:Team:Dana", "100")]).await;
 
     let team = Shape::Netted { account: "Assets:Split:Team".into() };
