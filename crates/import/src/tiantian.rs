@@ -224,11 +224,7 @@ pub async fn import(
             .map(|a| a.period_end)
             .max()
     };
-    let fallbacks: BTreeSet<&str> = [&chart.fallback.income, &chart.fallback.expense]
-        .into_iter()
-        .chain(chart.fallback.descriptions.values())
-        .map(|a| a.as_ref())
-        .collect();
+    let fallbacks: BTreeSet<&str> = chart.fallback.accounts().map(|a| a.as_ref()).collect();
     let on_statement = |i: usize| match &records[i].booking {
         Booking::OnStatement { leg, .. } => leg,
         _ => unreachable!("grouped as a statement leg"),
