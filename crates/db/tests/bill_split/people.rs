@@ -1,8 +1,4 @@
-use db::{
-    bill_split::{self, Shape},
-    import,
-};
-use ledger::labels::Labels;
+use db::bill_split::{self, Shape};
 use ledger_types::currency::Currency;
 use rust_decimal_macros::dec;
 
@@ -22,34 +18,35 @@ async fn a_persons_balance_sums_all_their_accounts() {
 }
 
 #[tokio::test]
-async fn netted_and_per_person_never_mix_under_one_group() {
+async fn a_person_in_a_group_keeps_accounts_of_their_own() {
     let l = Ledger::new().await;
-    // Alice holds Split:Gear:Alice, so Split:Gear cannot be netted.
-    let gear = Shape::Netted { account: "Assets:Split:Gear".into() };
-    let refused = bill_split::create(&l.pool, &l.books, "露營", &gear).await.unwrap_err();
-    assert!(refused.to_string().contains("做伙用"), "{refused}");
+    let gear = "Assets:Split:Gear";
+    l.line("2026-01-01", &[(BANK, "-500"), (ALICE, "500")]).await;
+    l.line("2026-01-02", &[(BANK, "-200"), (ALICE_GEAR, "200")]).await;
+    l.line("2026-01-03", &[(BANK, "-900"), (gear, "900")]).await;
+    let group = l.netted("露營", gear).await;
 
-    // And a netted group's account cannot then go to a person, nor its child.
-    l.netted("社團", CREW).await;
-    for path in [CREW.to_string(), format!("{CREW}:Alice")] {
-        let refused = bill_split::assign(&l.pool, &l.books, l.alice, &path).await.unwrap_err();
-        assert!(refused.to_string().contains("做伙用"), "{refused}");
-    }
-
-    // A second netted split on the same account is fine: the choice is the group's.
-    l.netted("社團第二次", CREW).await;
+    let group = bill_split::get(&l.pool, group).await.unwrap();
+    assert_eq!(group.balance[&Currency::TWD], dec!(900));
+    let people = bill_split::people(&l.pool).await.unwrap();
+    let alice = people.iter().find(|p| p.id == l.alice).unwrap();
+    assert_eq!(alice.balance[&Currency::TWD], dec!(700));
 }
 
 #[tokio::test]
-async fn the_ledger_itself_counts_as_using_a_shape() {
+async fn one_account_is_a_groups_or_a_persons() {
     let l = Ledger::new().await;
-    let mut db = l.pool.acquire().await.unwrap();
-    import::ensure_account(&mut db, &Labels::default(), "Assets:Split:Team:Dana").await.unwrap();
-    drop(db);
-    l.line("2026-01-01", &[(BANK, "-100"), ("Assets:Split:Team:Dana", "100")]).await;
+    l.netted("社團", CREW).await;
+    let taken = bill_split::assign(&l.pool, &l.books, l.alice, CREW).await.unwrap_err();
+    assert!(matches!(refusal(taken), Refusal::InUse(_)));
+    bill_split::assign(&l.pool, &l.books, l.alice, &format!("{CREW}:Alice")).await.unwrap();
 
-    let team = Shape::Netted { account: "Assets:Split:Team".into() };
-    assert!(bill_split::create(&l.pool, &l.books, "隊", &team).await.is_err());
+    let theirs = Shape::Netted { account: ALICE.into() };
+    let taken = bill_split::create(&l.pool, &l.books, "阿麗", &theirs).await.unwrap_err();
+    assert!(matches!(refusal(taken), Refusal::OwnedByOther(_)));
+
+    // A second netted split on the same account is fine: the choice is the group's.
+    l.netted("社團第二次", CREW).await;
 }
 
 #[tokio::test]

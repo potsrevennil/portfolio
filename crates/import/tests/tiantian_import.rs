@@ -13,10 +13,7 @@ use common::{
     cathay::{period, Line},
     tiantian::{flow, memoed, EXPORT_HEADER, TRANSFER_HEADER},
 };
-use db::{
-    bill_split::{self, Books, Mixed, Shape},
-    check, load,
-};
+use db::{check, load};
 use import::{
     bank,
     counted::record,
@@ -58,13 +55,9 @@ expense = "Expenses:Uncategorized"
 "外幣帳戶" = "Assets:Cathay:FX"
 "券商" = "Assets:Broker"
 "起鼓" = "Equity:Opening-Balances"
-"阿明" = "Assets:Split:Crew:Ming"
 
 [counted]
 roots = ["Assets:Cash"]
-
-[split_accounts]
-roots = ["Assets:Split"]
 "#;
 
 /// The frozen history: it ends on 2026-01-06.
@@ -389,34 +382,6 @@ async fn a_bank_record_the_statement_contradicts_shows_its_gap() -> Result<()> {
     let report = f.import_tiantian().await?;
     assert!(!report.check.mismatches.is_empty(), "{report}");
     assert!(f.transactions().await? > before);
-    Ok(())
-}
-
-/// A netted group takes no leg for one of its people, on a line a record pairs
-/// or on one it books alone. The import books its reading all the same, like
-/// any disagreement, and reports the mix, which holds the gate until it is
-/// moved.
-#[tokio::test]
-async fn a_record_into_a_netted_group_is_booked_and_reported() -> Result<()> {
-    let paired = "20260121,國泰,300,TWD,阿明,300,TWD,,,x,U7\n";
-    let alone = "20260108,現金,20,TWD,阿明,20,TWD,,,x,U9\n";
-    for record in [paired, alone] {
-        let f = Fixture::frozen().await?;
-        f.import_january().await?;
-        let netted = Shape::Netted { account: "Assets:Split:Crew".into() };
-        bill_split::create(&f.pool, &Books::from(&f.chart), "團體", &netted).await?;
-
-        std::fs::write(f.path("收支.csv"), EXPORT_HEADER)?;
-        std::fs::write(f.path("轉帳.csv"), format!("{TRANSFER_HEADER}{record}"))?;
-        let report = f.import_tiantian().await?;
-
-        let mixed =
-            Mixed { account: "Assets:Split:Crew:Ming".into(), with: "Assets:Split:Crew".into() };
-        assert_eq!(report.check.mixed, [mixed.clone()], "{report}");
-        let mut conn = f.pool.acquire().await?;
-        let refused = check::gate(&mut conn).await.expect_err("the group is mixed");
-        assert!(format!("{refused:#}").contains(&mixed.to_string()), "{refused:#}");
-    }
     Ok(())
 }
 

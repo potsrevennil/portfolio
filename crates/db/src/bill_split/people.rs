@@ -8,12 +8,7 @@ use ledger_types::currency::Currency;
 use rust_decimal::Decimal;
 use sqlx::{SqliteConnection, SqlitePool};
 
-use super::{
-    mix::{claim, Asked},
-    model::named,
-    read::Owners,
-    Books, Person, Refusal,
-};
+use super::{model::named, read::Owners, Books, Person, Refusal};
 use crate::query::sum_postings;
 
 pub async fn add_person(pool: &SqlitePool, name: &str) -> Result<i64> {
@@ -63,7 +58,10 @@ pub(super) async fn known(db: &mut SqliteConnection, person: i64) -> Result<()> 
 pub async fn assign(pool: &SqlitePool, books: &Books, person: i64, path: &str) -> Result<()> {
     let mut db = pool.begin().await?;
     known(&mut db, person).await?;
-    let account = claim(&mut db, books, path, Asked::Person).await?;
+    if Owners::load(&mut db).await?.netted.contains(path) {
+        bail!(Refusal::InUse(path.to_string()));
+    }
+    let account = books.claim(&mut db, path).await?;
     let linked = sqlx::query(
         "INSERT INTO person_account (account_id, person_id) VALUES (?, ?)
          ON CONFLICT (account_id) DO NOTHING",

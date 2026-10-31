@@ -1,9 +1,8 @@
 //! The invariant gate: every balance assertion must equal the balance the
-//! postings compute, per account, currency and period, every holding assertion
-//! the balance the broker records replay to, and no split group may be netted
-//! and per-person at once. Holds the journal load, a count and every queue
-//! write, inside the writer's transaction; an import books its reading and
-//! reports what fails here instead.
+//! postings compute, per account, currency and period, and every holding
+//! assertion the balance the broker records replay to. Run after the journal
+//! load and after every import, inside the writer's transaction, so a drifting
+//! ledger never commits.
 
 use std::{collections::BTreeMap, fmt};
 
@@ -17,7 +16,6 @@ use sqlx::SqliteConnection;
 
 use super::{
     assertions::{self, AssertionSource, BalanceAssertion},
-    bill_split::{self, Mixed},
     broker,
     holdings::{self, HoldingAssertion},
     query::{in_subtree, AccountType, LedgerData},
@@ -72,17 +70,13 @@ pub struct CheckReport {
     /// by [`with_counts`]. Not a failure: until the first count there is
     /// nothing to hold them to.
     pub uncounted: Vec<(String, Currency)>,
-    /// Accounts with postings in a group settled the other way: a failure.
-    pub mixed: Vec<Mixed>,
 }
 
 impl CheckReport {
     /// Green only when something vouched for the ledger and every figure it
     /// vouched for matched: with no assertions at all there is nothing to
     /// drift against, which is a failure, not a pass.
-    pub fn ok(&self) -> bool {
-        self.mismatches.is_empty() && self.mixed.is_empty() && self.figures() > 0
-    }
+    pub fn ok(&self) -> bool { self.mismatches.is_empty() && self.figures() > 0 }
 
     /// Balance figures checked, the unit `mismatches` counts in.
     pub fn figures(&self) -> usize { self.accounts.values().map(|a| a.checked).sum() }
@@ -112,9 +106,6 @@ impl fmt::Display for CheckReport {
             )?;
         }
         for m in &self.mismatches {
-            writeln!(f, "  {m}")?;
-        }
-        for m in &self.mixed {
             writeln!(f, "  {m}")?;
         }
         if !self.unchecked.is_empty() {
@@ -187,11 +178,10 @@ async fn checked(conn: &mut SqliteConnection, counted: Option<&Chart>) -> Result
     if let Some(chart) = counted {
         report.uncounted = uncounted(&data, &assertions, chart);
     }
-    report.mixed = bill_split::mixed(conn, &data).await?;
     Ok(report)
 }
 
-/// [`check`], failing on any failure with the report as the error.
+/// [`check`], failing on any mismatch with the report as the error.
 pub async fn gate(conn: &mut SqliteConnection) -> Result<CheckReport> { passed(check(conn).await?) }
 
 /// [`with_counts`], failing as [`gate`] does.

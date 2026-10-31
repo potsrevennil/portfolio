@@ -2,12 +2,15 @@
 
 use std::collections::BTreeSet;
 
+use anyhow::{bail, Result};
 use ledger::{
     accounts::{Chart, SplitAccounts},
     labels::Labels,
 };
+use sqlx::SqliteConnection;
 
-use crate::review::StatementAccounts;
+use super::Refusal;
+use crate::{import::ensure_account, review::StatementAccounts};
 
 /// Where a write-off goes (冇數).
 pub const BAD_DEBT: &str = "Expenses:Bad-Debt";
@@ -44,5 +47,13 @@ impl Books {
     pub(super) fn holds(&self, path: &str) -> bool {
         self.split_accounts.covers(path)
             && !self.split_accounts.roots.iter().any(|root| root.as_ref() == path)
+    }
+
+    /// Takes `path` as a split account, creating it if new. Returns its id.
+    pub(super) async fn claim(&self, db: &mut SqliteConnection, path: &str) -> Result<i64> {
+        if !self.holds(path) {
+            bail!(Refusal::NotSplitAccount(path.to_string()));
+        }
+        ensure_account(db, &self.labels, path).await
     }
 }

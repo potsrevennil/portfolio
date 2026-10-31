@@ -13,7 +13,6 @@ use sqlx::{SqliteConnection, SqlitePool};
 
 use super::{
     linking::{link, LinkLeg, Linking, Repayment},
-    mix::{claim, Asked},
     model::named,
     read::{line, load, Leg, Line, Owners},
     Books, Refusal, Role, Shape, Status, BAD_DEBT,
@@ -42,14 +41,20 @@ pub struct WriteOff {
     pub note: Option<String>,
 }
 
-/// Creates a split. A netted one's account is created if new; it must not mix
-/// with `Split:X:A` accounts.
+/// Creates a split. A netted one's account is created if new. `Split:X` and
+/// `Split:X:A` are separate accounts, so a group can be netted while someone in
+/// it has their own; only one account can't be both a group's and a person's.
 pub async fn create(pool: &SqlitePool, books: &Books, title: &str, shape: &Shape) -> Result<i64> {
     let title = named(title)?;
     let mut db = pool.begin().await?;
     let account = match shape {
         Shape::PerPerson => None,
-        Shape::Netted { account } => Some(claim(&mut db, books, account, Asked::Netted).await?),
+        Shape::Netted { account } => {
+            if Owners::load(&mut db).await?.by_account.contains_key(account) {
+                bail!(Refusal::OwnedByOther(account.clone()));
+            }
+            Some(books.claim(&mut db, account).await?)
+        }
     };
     let id = sqlx::query("INSERT INTO split (title, account_id) VALUES (?, ?)")
         .bind(title)

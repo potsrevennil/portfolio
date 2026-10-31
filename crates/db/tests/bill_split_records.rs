@@ -57,20 +57,17 @@ async fn grouping_and_ungrouping_history_changes_no_balance() -> Result<()> {
     let books = Books::from(&Chart::load(&mapping)?);
     let before = balances(&pool).await?;
 
-    // Everyone on their own split account, except where the ledger mixes shapes.
+    // Everyone on their own split account.
     let paths: BTreeSet<&str> = before
         .iter()
         .map(|(path, ..)| path.as_str())
         .filter(|path| books.split_accounts.covers(path))
         .collect();
-    let mut owned = Vec::new();
     for (i, path) in paths.iter().enumerate() {
         let person = bill_split::add_person(&pool, &format!("person {i}")).await?;
-        if bill_split::assign(&pool, &books, person, path).await.is_ok() {
-            owned.push(*path);
-        }
+        bill_split::assign(&pool, &books, person, path).await?;
     }
-    eprintln!("{} of {} split accounts have one owner", owned.len(), paths.len());
+    eprintln!("{} split accounts have one owner", paths.len());
 
     let on_owned: Vec<i64> = sqlx::query_scalar(
         "SELECT DISTINCT p.transaction_id FROM postings p

@@ -300,11 +300,6 @@ impl Owners {
         })
     }
 
-    /// The accounts whose shape someone has settled.
-    pub fn settled(&self) -> impl Iterator<Item = &String> {
-        self.netted.iter().chain(self.by_account.keys())
-    }
-
     /// A person's accounts, by path.
     pub fn of(&self, person: i64) -> Vec<String> {
         let theirs = self.by_account.iter().filter(|(_, owner)| **owner == person);
