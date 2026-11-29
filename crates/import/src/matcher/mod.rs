@@ -3,6 +3,7 @@
 //! `db::import`.
 
 pub mod engine;
+pub mod split_repayment;
 pub mod statement_line;
 
 pub use engine::{
