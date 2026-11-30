@@ -52,7 +52,7 @@ pub fn App() -> impl IntoView {
     });
     view! {
         // The provider sets `<html lang>`, which hydration reads back. Until
-        // there is a way to choose, the browser's languages are not asked.
+        // there is a way to choose, the server ignores Accept-Language.
         <I18nContextProvider ssr_lang_header_getter=UseLocalesOptions::default()
             .ssr_lang_header_getter(|| None)>
             <Layout />

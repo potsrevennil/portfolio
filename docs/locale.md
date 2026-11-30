@@ -12,8 +12,9 @@ The web UI's words live in locale files, one per language.
 
 `nan` is Taiwanese Hokkien, so the tag says what the page is written in; `zh`
 would read as Mandarin. `Hant` keeps browsers on Traditional glyphs. The page
-is always Taiwanese for now: nothing reads `Accept-Language` or a cookie, and
-choosing English is a later change.
+is always Taiwanese for now: the server ignores `Accept-Language` and there is
+no cookie, so hydration keeps what the server chose. Choosing English is a
+later change.
 
 ## Keys
 
@@ -24,7 +25,8 @@ choosing English is a later change.
 - A typed enum gets one group, one key per variant:
   `review.suggestion.waiting`, `review.suggestion.moved`. A variant with a
   guard on its arm (two readings) gets a key per reading.
-- Both files hold exactly the same keys and placeholders. The build only
+- Both files hold the same keys and placeholders (variables and
+  `<components>`); plural forms count as one key. The build only
   warns about a missing key and shows the default's words instead, so
   `tests/locale.rs` is the check that fails.
 - Don't end a key in `_zero`, `_one`, `_two`, `_few`, `_many` or `_other`
@@ -50,12 +52,13 @@ t_string!(i18n, app.title, page)
 
 `t!` follows the locale reactively and is what a view uses. A placeholder is
 checked at compile time: a missing or misspelt argument does not build.
-Figures go in already formatted (the amount helpers in `model.rs`), so the
+Figures go in already formatted (`Money`'s `Display` in `model.rs`), so the
 locale never formats numbers.
 
 Count-dependent wording (English "1 entry" / "2 entries") uses
 `leptos_i18n`'s plural keys (`entry_one`, `entry_other`, called with
-`count = …`). Turn on its `plurals` feature with the first one. Taiwanese has
+`count = …`). With the first one, turn on its `plurals` feature together with
+`icu_compiled_data`, which `default-features = false` leaves off. Taiwanese has
 no plural forms, so its file gives only `_other`.
 
 ## Typed errors and problems

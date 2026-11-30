@@ -1,5 +1,6 @@
 //! The locale files agree: each holds the default's keys, and each text names
-//! the same placeholders as the default's.
+//! the same placeholders as the default's. Plural forms count as one key, since
+//! languages differ in which forms they have.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,19 +23,35 @@ fn flatten(prefix: &str, value: &Value, out: &mut BTreeMap<String, BTreeSet<Stri
             false => flatten(&format!("{prefix}.{key}"), value, out),
         }),
         Value::String(text) => {
-            out.insert(prefix.to_owned(), placeholders(text));
+            out.entry(plural_base(prefix).to_owned()).or_default().extend(placeholders(text));
         }
         other => panic!("{prefix}: not text or a group: {other}"),
     }
 }
 
-/// The names between `{{` and `}}`.
+/// `entry` for `entry_one` or `entry_other`; any other key as it is.
+fn plural_base(key: &str) -> &str {
+    const FORMS: [&str; 6] = ["_zero", "_one", "_two", "_few", "_many", "_other"];
+    FORMS.iter().find_map(|form| key.strip_suffix(form)).unwrap_or(key)
+}
+
+/// Variables, `{{ name }}` or `{{ name, formatter }}`, and components,
+/// `<name>…</name>` or `<name/>`, the latter as `<name>`.
 fn placeholders(text: &str) -> BTreeSet<String> {
-    text.split("{{")
+    let variables = text
+        .split("{{")
         .skip(1)
         .filter_map(|rest| rest.split_once("}}"))
-        .map(|(name, _)| name.trim().to_owned())
-        .collect()
+        .filter_map(|(inside, _)| inside.split(',').next())
+        .map(|name| name.trim().to_owned());
+    let components = text
+        .split('<')
+        .skip(1)
+        .filter(|rest| !rest.starts_with('/'))
+        .filter_map(|rest| rest.split_once(['>', '/', ' ']))
+        .filter(|(name, _)| !name.is_empty())
+        .map(|(name, _)| format!("<{name}>"));
+    variables.chain(components).collect()
 }
 
 #[test]
@@ -51,10 +68,16 @@ fn every_locale_has_the_defaults_keys_and_placeholders() {
 }
 
 #[test]
-fn a_placeholder_is_named_between_braces() {
-    assert_eq!(
-        placeholders("{{ page }} · {{count}}"),
-        BTreeSet::from(["page".into(), "count".into()])
-    );
+fn placeholders_are_variables_and_components() {
+    let names = |list: &[&str]| list.iter().map(|n| n.to_string()).collect::<BTreeSet<_>>();
+    assert_eq!(placeholders("{{ page }} · {{count, number}}"), names(&["page", "count"]));
+    assert_eq!(placeholders("<b>{{ name }}</b><br/> a < b"), names(&["name", "<b>", "<br>"]));
     assert!(placeholders("{ page }").is_empty());
+}
+
+#[test]
+fn plural_forms_share_one_key() {
+    assert_eq!(plural_base("journal.entry_one"), "journal.entry");
+    assert_eq!(plural_base("journal.entry_other"), "journal.entry");
+    assert_eq!(plural_base("app.nav.balance_sheet"), "app.nav.balance_sheet");
 }
