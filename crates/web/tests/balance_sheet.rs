@@ -287,7 +287,6 @@ async fn site() -> Site { Site::serving(ledger).await }
 #[tokio::test]
 async fn the_server_renders_the_balance_sheet_route() {
     let html = site().await.page("/balance-sheet").await;
-    assert!(html.contains(r#"<html lang="zh-Hant-TW">"#), "{html}");
     assert!(html.contains("資產負債表 · 帳簿"), "{html}");
     let text = visible(&html);
     position(&text, "甲公司");

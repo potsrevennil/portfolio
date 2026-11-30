@@ -14,6 +14,7 @@ pub mod detail;
 pub mod entries;
 pub mod error;
 pub mod journal;
+pub mod locale;
 pub mod manual;
 pub mod model;
 pub mod plot;

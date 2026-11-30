@@ -19,8 +19,11 @@ console_error_panic_hook = { version = "0.1", optional = true }
 form_urlencoded = "1.2"
 ledger-types    = { workspace = true }
 leptos          = "0.8"
-leptos_meta     = "0.8"
-leptos_router   = "0.8"
+# 0.6.2: later releases need a web-sys newer than the pin below. No cookie
+# yet: the locale is fixed until there is a way to choose one.
+leptos_i18n   = { version = "=0.6.2", default-features = false }
+leptos_meta   = "0.8"
+leptos_router = "0.8"
 # Shared: the view model carries exact amounts to the client.
 rust_decimal = { workspace = true }
 serde        = { workspace = true }
@@ -61,7 +64,12 @@ tower               = { version = "0.5", features = ["util"] }
 
 [features]
 default = ["ssr"]
-hydrate = ["dep:console_error_panic_hook", "dep:wasm-bindgen", "leptos/hydrate"]
+hydrate = [
+  "dep:console_error_panic_hook",
+  "dep:wasm-bindgen",
+  "leptos/hydrate",
+  "leptos_i18n/hydrate",
+]
 ssr = [
   "dep:anyhow",
   "dep:axum",
@@ -72,9 +80,14 @@ ssr = [
   "dep:prices",
   "dep:tokio",
   "leptos/ssr",
+  "leptos_i18n/ssr",
   "leptos_meta/ssr",
   "leptos_router/ssr",
 ]
+
+[build-dependencies]
+# Generates `crate::locale`; the same release as leptos_i18n.
+leptos_i18n_build = { version = "=0.6.2", default-features = false }
 
 # Read by cargo-leptos (`cargo leptos build|serve|watch`).
 [package.metadata.leptos]

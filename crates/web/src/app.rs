@@ -13,6 +13,7 @@ use crate::{
     charts::ChartsPage,
     coverage::{CoverageActions, CoverageCount, CoveragePage},
     journal::JournalPage,
+    locale::{t, t_string, use_i18n, I18nContextProvider, UseLocalesOptions},
     manual::ManualPage,
     review::{Actions, EditPage, ReviewCount, ReviewPage},
 };
@@ -20,7 +21,7 @@ use crate::{
 pub fn shell(options: LeptosOptions) -> impl IntoView {
     view! {
         <!DOCTYPE html>
-        <html lang="zh-Hant-TW">
+        <html>
             <head>
                 <meta charset="utf-8" />
                 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -50,20 +51,33 @@ pub fn App() -> impl IntoView {
         }
     });
     view! {
-        <Title formatter=|page: String| format!("{page} · 帳簿") />
+        // The provider sets `<html lang>`, which hydration reads back. Until
+        // there is a way to choose, the browser's languages are not asked.
+        <I18nContextProvider ssr_lang_header_getter=UseLocalesOptions::default()
+            .ssr_lang_header_getter(|| None)>
+            <Layout />
+        </I18nContextProvider>
+    }
+}
+
+#[component]
+fn Layout() -> impl IntoView {
+    let i18n = use_i18n();
+    view! {
+        <Title formatter=move |page: String| t_string!(i18n, app.title, page) />
         <Router>
             <header class="top">
                 <nav>
-                    <A href="/" exact=true>"總覽"</A>
-                    <A href="/balance-sheet">"資產負債表"</A>
-                    <A href="/journal">"日記帳"</A>
-                    <A href="/review">"待確認" <ReviewCount /></A>
-                    <A href="/entry">"記一筆"</A>
-                    <A href="/coverage">"對帳進度" <CoverageCount /></A>
+                    <A href="/" exact=true>{t!(i18n, app.nav.overview)}</A>
+                    <A href="/balance-sheet">{t!(i18n, app.nav.balance_sheet)}</A>
+                    <A href="/journal">{t!(i18n, app.nav.journal)}</A>
+                    <A href="/review">{t!(i18n, app.nav.review)} <ReviewCount /></A>
+                    <A href="/entry">{t!(i18n, app.nav.entry)}</A>
+                    <A href="/coverage">{t!(i18n, app.nav.coverage)} <CoverageCount /></A>
                 </nav>
             </header>
             <main>
-                <Routes fallback=|| view! { <p class="note">"查無此頁"</p> }>
+                <Routes fallback=move || view! { <p class="note">{t!(i18n, app.not_found)}</p> }>
                     <Route path=path!("/") view=ChartsPage />
                     <Route path=path!("/balance-sheet") view=BalanceSheetPage />
                     <Route path=path!("/account") view=AccountRoute />

@@ -1,0 +1,14 @@
+{
+  "app": {
+    "title": "{{ page }} · Ledger",
+    "not_found": "Page not found",
+    "nav": {
+      "overview": "Overview",
+      "balance_sheet": "Balance sheet",
+      "journal": "Journal",
+      "review": "To confirm",
+      "entry": "New entry",
+      "coverage": "Reconciliation"
+    }
+  }
+}
