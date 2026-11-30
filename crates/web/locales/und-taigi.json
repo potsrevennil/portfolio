@@ -1,0 +1,14 @@
+{
+  "app": {
+    "title": "{{ page }} · 帳簿",
+    "not_found": "查無此頁",
+    "nav": {
+      "overview": "總覽",
+      "balance_sheet": "資產負債表",
+      "journal": "日記帳",
+      "review": "待確認",
+      "entry": "記一筆",
+      "coverage": "對帳進度"
+    }
+  }
+}
