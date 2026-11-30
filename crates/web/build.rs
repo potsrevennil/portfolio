@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use leptos_i18n_build::{options::CodegenOptions, Config, ParseOptions, TranslationsInfos};
 
 fn main() {
-    let config = Config::new("nan-Hant-TW")
+    let config = Config::new("und-taigi")
         .and_then(|config| config.add_locale("en"))
         .expect("locale tags")
         // Placeholders in `t_string!`, for text that must be a String (titles).

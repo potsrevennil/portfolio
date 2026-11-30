@@ -1,7 +1,7 @@
 //! The document shell, the layout and the routes.
 
 use leptos::prelude::*;
-use leptos_meta::{provide_meta_context, HashedStylesheet, MetaTags, Title};
+use leptos_meta::{provide_meta_context, HashedStylesheet, Html, MetaTags, Title};
 use leptos_router::{
     components::{Route, Router, Routes, A},
     path,
@@ -13,7 +13,7 @@ use crate::{
     charts::ChartsPage,
     coverage::{CoverageActions, CoverageCount, CoveragePage},
     journal::JournalPage,
-    locale::{t, t_string, use_i18n, I18nContextProvider, UseLocalesOptions},
+    locale::{t, t_string, use_i18n, I18nSubContextProvider, Locale, UseLocalesOptions},
     manual::ManualPage,
     review::{Actions, EditPage, ReviewCount, ReviewPage},
 };
@@ -51,12 +51,15 @@ pub fn App() -> impl IntoView {
         }
     });
     view! {
-        // The provider sets `<html lang>`, which hydration reads back. Until
-        // there is a way to choose, the server ignores Accept-Language.
-        <I18nContextProvider ssr_lang_header_getter=UseLocalesOptions::default()
-            .ssr_lang_header_getter(|| None)>
+        // The default until there is a way to choose: no Accept-Language, no
+        // cookie. Unlike the full provider, the sub-context neither writes nor
+        // reads `<html lang>`, so that can be a standard tag (`Layout`).
+        <I18nSubContextProvider
+            initial_locale=Signal::stored(Locale::default())
+            ssr_lang_header_getter=UseLocalesOptions::default().ssr_lang_header_getter(|| None)
+        >
             <Layout />
-        </I18nContextProvider>
+        </I18nSubContextProvider>
     }
 }
 
@@ -64,6 +67,7 @@ pub fn App() -> impl IntoView {
 fn Layout() -> impl IntoView {
     let i18n = use_i18n();
     view! {
+        <Html attr:lang=move || i18n.get_locale().html_lang() />
         <Title formatter=move |page: String| t_string!(i18n, app.title, page) />
         <Router>
             <header class="top">

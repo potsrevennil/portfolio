@@ -5,16 +5,21 @@ The web UI's words live in locale files, one per language.
 [`leptos_i18n`](https://github.com/Baptistemontan/leptos_i18n), and
 `web::locale` re-exports the result. Rust code names a key, never the words.
 
-| Locale        | File                                  | Role                   |
-| ------------- | ------------------------------------- | ---------------------- |
-| `nan-Hant-TW` | `crates/web/locales/nan-Hant-TW.json` | Taiwanese, the default |
-| `en`          | `crates/web/locales/en.json`          | English                |
+| Locale      | File                                | Role                   |
+| ----------- | ----------------------------------- | ---------------------- |
+| `und-taigi` | `crates/web/locales/und-taigi.json` | Taiwanese, the default |
+| `en`        | `crates/web/locales/en.json`        | English                |
 
-`nan` is Taiwanese Hokkien, so the tag says what the page is written in; `zh`
-would read as Mandarin. `Hant` keeps browsers on Traditional glyphs. The page
-is always Taiwanese for now: the server ignores `Accept-Language` and there is
-no cookie, so hydration keeps what the server chose. Choosing English is a
-later change.
+The owner chose `und-taigi`: `leptos_i18n`'s ICU parser takes only two- or
+three-letter language subtags, so a bare `taigi` fails. In Rust it is `Locale::und_taigi`. `<html lang>` is a
+separate, standard tag, `Locale::html_lang`: `zh-Hant-TW` for Taiwanese, since
+browsers pick Han glyph forms and fonts by it.
+
+The page is always Taiwanese for now. `app.rs` uses the library's
+`I18nSubContextProvider` with the locale fixed: it reads neither
+`Accept-Language` nor a cookie, and leaves `<html lang>` to `Layout`. (The full
+`I18nContextProvider` would write the locale's own name there and read it back
+on hydration.) Choosing English is a later change.
 
 ## Keys
 

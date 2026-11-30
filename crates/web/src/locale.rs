@@ -5,3 +5,14 @@ include!(concat!(env!("OUT_DIR"), "/i18n/mod.rs"));
 
 pub use i18n::*;
 pub use leptos_i18n::context::UseLocalesOptions;
+
+impl Locale {
+    /// What `<html lang>` says: a tag browsers know, since they pick Han glyph
+    /// forms and fonts by it. `und-taigi` names no language or script.
+    pub fn html_lang(self) -> &'static str {
+        match self {
+            Locale::und_taigi => "zh-Hant-TW",
+            Locale::en => "en",
+        }
+    }
+}

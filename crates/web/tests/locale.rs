@@ -56,7 +56,7 @@ fn placeholders(text: &str) -> BTreeSet<String> {
 
 #[test]
 fn taiwanese_is_the_default() {
-    assert_eq!(Locale::default(), Locale::nan_Hant_TW);
+    assert_eq!(Locale::default(), Locale::und_taigi);
 }
 
 #[test]
